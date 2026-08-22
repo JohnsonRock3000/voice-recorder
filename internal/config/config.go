@@ -1,0 +1,84 @@
+package config
+
+import (
+	"bufio"
+	"os"
+	"strings"
+)
+
+type Config struct {
+	Port             string
+	YandexAPIKey     string
+	YandexFolderID   string
+	Language         string
+	YandexBucketName string
+	YandexAccessKey  string
+	YandexSecretKey  string
+	LLMModel         string
+}
+
+func Load() Config {
+	loadDotEnv(".env")
+
+	return Config{
+		Port:             getEnv("PORT", "8080"),
+		YandexAPIKey:     os.Getenv("YANDEX_API_KEY"),
+		YandexFolderID:   os.Getenv("YANDEX_FOLDER_ID"),
+		Language:         getEnv("TRANSCRIBE_LANGUAGE", "ru-RU"),
+		YandexBucketName: os.Getenv("YANDEX_BUCKET_NAME"),
+		YandexAccessKey:  os.Getenv("YANDEX_ACCESS_KEY"),
+		YandexSecretKey:  os.Getenv("YANDEX_SECRET_KEY"),
+		LLMModel:         getEnv("YANDEX_LLM_MODEL", "yandexgpt"),
+	}
+}
+
+func getEnv(key, defaultValue string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+
+	return defaultValue
+}
+
+func loadDotEnv(path string) {
+	file, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+
+	scanner := bufio.NewScanner(file)
+
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+
+		parts := strings.SplitN(line, "=", 2)
+		if len(parts) != 2 {
+			continue
+		}
+
+		key := strings.TrimSpace(parts[0])
+		value := strings.TrimSpace(parts[1])
+
+		value = trimQuotes(value)
+
+		if os.Getenv(key) == "" {
+			os.Setenv(key, value)
+		}
+	}
+}
+
+func trimQuotes(value string) string {
+	if len(value) >= 2 {
+		if (value[0] == '"' && value[len(value)-1] == '"') ||
+			(value[0] == '\'' && value[len(value)-1] == '\'') {
+			return value[1 : len(value)-1]
+		}
+	}
+
+	return value
+}

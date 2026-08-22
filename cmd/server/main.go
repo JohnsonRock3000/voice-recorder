@@ -1,0 +1,368 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"voice-recorder/internal/config"
+	"voice-recorder/internal/llm"
+	"voice-recorder/internal/logger"
+	"voice-recorder/internal/yandex"
+)
+
+type statusRecorder struct {
+	http.ResponseWriter
+	statusCode int
+}
+
+func (sr *statusRecorder) WriteHeader(code int) {
+	sr.statusCode = code
+	sr.ResponseWriter.WriteHeader(code)
+}
+
+func loggingMiddleware(next http.Handler, appLogger *logger.Logger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/logs" {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		start := time.Now()
+		recorder := &statusRecorder{
+			ResponseWriter: w,
+			statusCode:     http.StatusOK,
+		}
+
+		next.ServeHTTP(recorder, r)
+
+		duration := time.Since(start).String()
+
+		fields := map[string]any{
+			"method":   r.Method,
+			"path":     r.URL.Path,
+			"status":   recorder.statusCode,
+			"duration": duration,
+			"remote":   r.RemoteAddr,
+		}
+
+		if recorder.statusCode >= http.StatusInternalServerError {
+			appLogger.Error("http_request", fields)
+		} else {
+			appLogger.Info("http_request", fields)
+		}
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(payload)
+}
+
+func healthHandler(appLogger *logger.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		appLogger.Debug("health_check", map[string]any{
+			"path": r.URL.Path,
+		})
+
+		writeJSON(w, http.StatusOK, map[string]string{
+			"status":  "ok",
+			"service": "voice-recorder",
+		})
+	}
+}
+
+func recordingsHandler(appLogger *logger.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			appLogger.Debug("recordings_list_requested", map[string]any{
+				"source": "backend_stub",
+			})
+
+			writeJSON(w, http.StatusOK, []struct{}{})
+
+		case http.MethodPost:
+			appLogger.Warn("recordings_post_not_implemented", map[string]any{
+				"path": r.URL.Path,
+			})
+
+			writeJSON(w, http.StatusNotImplemented, map[string]string{
+				"error": "record storage on backend is not implemented yet",
+			})
+
+		default:
+			appLogger.Warn("recordings_method_not_allowed", map[string]any{
+				"method": r.Method,
+			})
+
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{
+				"error": "method not allowed",
+			})
+		}
+	}
+}
+
+type clientLogRequest struct {
+	Level   string         `json:"level"`
+	Message string         `json:"message"`
+	Context map[string]any `json:"context"`
+}
+
+func logsHandler(appLogger *logger.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{
+				"error": "method not allowed",
+			})
+			return
+		}
+
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		defer r.Body.Close()
+
+		var request clientLogRequest
+
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			appLogger.Warn("client_log_invalid", map[string]any{
+				"error": err.Error(),
+			})
+
+			writeJSON(w, http.StatusBadRequest, map[string]string{
+				"error": "invalid log payload",
+			})
+			return
+		}
+
+		if request.Message == "" {
+			request.Message = "client_event"
+		}
+
+		switch request.Level {
+		case "debug":
+			appLogger.Debug(request.Message, request.Context)
+		case "warn":
+			appLogger.Warn(request.Message, request.Context)
+		case "error":
+			appLogger.Error(request.Message, request.Context)
+		default:
+			appLogger.Info(request.Message, request.Context)
+		}
+
+		writeJSON(w, http.StatusOK, map[string]string{
+			"status": "logged",
+		})
+	}
+}
+
+func transcribeHandler(appLogger *logger.Logger, yandexClient *yandex.Client) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{
+				"error": "method not allowed",
+			})
+			return
+		}
+
+		r.Body = http.MaxBytesReader(w, r.Body, 100<<20)
+
+		if err := r.ParseMultipartForm(100 << 20); err != nil {
+			appLogger.Error("transcribe_parse_error", map[string]any{
+				"error": err.Error(),
+			})
+
+			writeJSON(w, http.StatusBadRequest, map[string]string{
+				"error": "too large request or invalid multipart form",
+			})
+			return
+		}
+
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			appLogger.Error("transcribe_file_missing", map[string]any{
+				"error": err.Error(),
+			})
+
+			writeJSON(w, http.StatusBadRequest, map[string]string{
+				"error": "file is required",
+			})
+			return
+		}
+		defer file.Close()
+
+		audio, err := io.ReadAll(file)
+		if err != nil {
+			appLogger.Error("transcribe_read_error", map[string]any{
+				"error": err.Error(),
+			})
+
+			writeJSON(w, http.StatusInternalServerError, map[string]string{
+				"error": "failed to read audio file",
+			})
+			return
+		}
+
+		appLogger.Info("transcription_started", map[string]any{
+			"file": header.Filename,
+			"size": len(audio),
+		})
+
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+		defer cancel()
+
+		text, err := yandexClient.Transcribe(ctx, audio)
+		if err != nil {
+			appLogger.Error("transcription_failed", map[string]any{
+				"error": err.Error(),
+			})
+
+			writeJSON(w, http.StatusBadGateway, map[string]string{
+				"error": "transcription failed: " + err.Error(),
+			})
+			return
+		}
+
+		appLogger.Info("transcription_success", map[string]any{
+			"file":       header.Filename,
+			"textLength": len(text),
+		})
+
+		writeJSON(w, http.StatusOK, map[string]string{
+			"text": text,
+		})
+	}
+}
+
+type summarizeRequest struct {
+	Text   string `json:"text"`
+	Detail string `json:"detail"`
+}
+
+func summarizeHandler(appLogger *logger.Logger, llmClient *llm.Client) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{
+				"error": "method not allowed",
+			})
+			return
+		}
+
+		r.Body = http.MaxBytesReader(w, r.Body, 20<<20)
+		defer r.Body.Close()
+
+		var request summarizeRequest
+
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			appLogger.Warn("summarize_invalid", map[string]any{
+				"error": err.Error(),
+			})
+
+			writeJSON(w, http.StatusBadRequest, map[string]string{
+				"error": "invalid summarize payload",
+			})
+			return
+		}
+
+		if strings.TrimSpace(request.Text) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{
+				"error": "пустой текст для конспекта",
+			})
+			return
+		}
+
+		appLogger.Info("summarize_started", map[string]any{
+			"textLength": len([]rune(request.Text)),
+			"detail":     request.Detail,
+		})
+
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+		defer cancel()
+
+		cleaned, summary, err := llmClient.Summarize(ctx, request.Text, request.Detail)
+		if err != nil {
+			appLogger.Error("summarize_failed", map[string]any{
+				"error": err.Error(),
+			})
+
+			writeJSON(w, http.StatusBadGateway, map[string]string{
+				"error": err.Error(),
+			})
+			return
+		}
+
+		appLogger.Info("summarize_success", map[string]any{
+			"cleanedLength": len([]rune(cleaned)),
+			"summaryLength": len([]rune(summary)),
+		})
+
+		writeJSON(w, http.StatusOK, map[string]string{
+			"cleaned": cleaned,
+			"summary": summary,
+		})
+	}
+}
+
+func main() {
+	cfg := config.Load()
+
+	appLogger, err := logger.New("logs")
+	if err != nil {
+		panic(err)
+	}
+	defer appLogger.Close()
+
+	if cfg.YandexAPIKey == "" || cfg.YandexFolderID == "" {
+		appLogger.Warn("yandex_config_missing", map[string]any{
+			"message": "set YANDEX_API_KEY and YANDEX_FOLDER_ID in .env",
+		})
+	}
+
+	yandexClient := yandex.New(
+		cfg.YandexAPIKey,
+		cfg.YandexFolderID,
+		cfg.Language,
+		cfg.YandexBucketName,
+		cfg.YandexAccessKey,
+		cfg.YandexSecretKey,
+	)
+
+	llmClient := llm.New(
+		cfg.YandexAPIKey,
+		cfg.YandexFolderID,
+		cfg.LLMModel,
+		appLogger,
+	)
+
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/api/health", healthHandler(appLogger))
+	mux.HandleFunc("/api/recordings", recordingsHandler(appLogger))
+	mux.HandleFunc("/api/logs", logsHandler(appLogger))
+	mux.HandleFunc("/api/transcribe", transcribeHandler(appLogger, yandexClient))
+	mux.HandleFunc("/api/summarize", summarizeHandler(appLogger, llmClient))
+
+	mux.Handle("/", http.FileServer(http.Dir("web")))
+
+	handler := loggingMiddleware(mux, appLogger)
+
+	addr := ":" + cfg.Port
+
+	appLogger.Info("server_start", map[string]any{
+		"addr":          addr,
+		"language":      cfg.Language,
+		"llmModel":      cfg.LLMModel,
+		"yandexEnabled": cfg.YandexAPIKey != "" && cfg.YandexFolderID != "",
+	})
+
+	if err := http.ListenAndServe(addr, handler); err != nil {
+		appLogger.Error("server_failed", map[string]any{
+			"error": err.Error(),
+		})
+		os.Exit(1)
+	}
+}

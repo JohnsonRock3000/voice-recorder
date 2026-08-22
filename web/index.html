@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Диктофон</title>
+  <link rel="stylesheet" href="css/style.css?v=7" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar card">
+      <div class="brand">Диктофон</div>
+      <p class="sidebar-note">
+        Логи сохраняются при каждом запуске сервера
+      </p>
+
+      <nav class="tabs">
+        <button class="tab-button active" data-tab="record" type="button">
+          Запись
+        </button>
+
+        <button class="tab-button" data-tab="text" type="button">
+          Текст
+        </button>
+
+        <button class="tab-button" data-tab="notes" type="button">
+          Конспект
+        </button>
+      </nav>
+
+      <div class="theme-row">
+        <span class="theme-row-label">Светлая тема</span>
+        <label class="switch">
+          <input id="themeToggle" type="checkbox" />
+          <span class="slider"></span>
+        </label>
+      </div>
+    </aside>
+
+    <main class="content">
+      <section id="tab-record" class="tab-panel active">
+        <section class="card recorder-card">
+          <h2 class="section-title">Запись</h2>
+
+          <div class="timer" id="timer">00:00</div>
+
+          <div class="controls">
+            <button id="startButton" class="btn btn-record" type="button">
+              Начать запись
+            </button>
+
+            <button
+              id="pauseResumeButton"
+              class="btn btn-secondary"
+              type="button"
+              disabled
+            >
+              Пауза
+            </button>
+
+            <button id="stopButton" class="btn btn-danger" type="button" disabled>
+              Стоп
+            </button>
+          </div>
+
+          <div class="name-field">
+            <label class="name-label" for="recordingName">
+              Название записи (необязательно)
+            </label>
+            <input
+              id="recordingName"
+              class="name-input"
+              type="text"
+              maxlength="80"
+              placeholder="Например: конспект лекции"
+              autocomplete="off"
+            />
+          </div>
+
+          <div id="recordStatus" class="status" aria-live="polite"></div>
+        </section>
+
+        <section class="card">
+          <h2 class="section-title">Записи</h2>
+
+          <div id="recordList" class="recordings-list"></div>
+          <div id="recordEmpty" class="empty">Пока нет записей</div>
+        </section>
+      </section>
+
+      <section id="tab-text" class="tab-panel">
+        <div class="split-layout">
+          <section class="card">
+            <h2 class="section-title">Записи</h2>
+
+            <div id="textList" class="recordings-list selectable"></div>
+            <div id="textEmpty" class="empty">Пока нет записей</div>
+          </section>
+
+          <section class="card detail-card">
+            <div id="textDetailEmpty" class="empty">
+              Выберите запись слева, чтобы увидеть текст
+            </div>
+
+            <div id="textDetail" hidden>
+              <h2 id="textTitle" class="detail-title"></h2>
+
+              <div class="detail-actions">
+                <button id="transcribeButton" class="btn btn-secondary" type="button">
+                  Распознать текст
+                </button>
+
+                <button id="downloadButton" class="btn btn-secondary" type="button" hidden>
+                  Скачать PDF
+                </button>
+
+                <button id="textEditButton" class="btn btn-secondary" type="button" hidden>
+                  Редактировать
+                </button>
+              </div>
+
+              <div id="transcriptionStatus" class="status" aria-live="polite"></div>
+
+              <div id="textOutput" class="text-output"></div>
+
+              <textarea id="textEditor" class="text-editor" hidden></textarea>
+
+              <div id="textEditorActions" class="detail-actions" hidden>
+                <button id="textSaveButton" class="btn btn-record" type="button">
+                  Сохранить
+                </button>
+
+                <button id="textCancelEditButton" class="btn btn-secondary" type="button">
+                  Отмена
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section id="tab-notes" class="tab-panel">
+        <div class="split-layout">
+          <section class="card">
+            <h2 class="section-title">Записи</h2>
+
+            <div id="notesList" class="recordings-list selectable"></div>
+            <div id="notesEmpty" class="empty">Пока нет записей</div>
+          </section>
+
+          <section class="card detail-card">
+            <div id="notesDetailEmpty" class="empty">
+              Выберите запись слева, чтобы работать с конспектом
+            </div>
+
+            <div id="notesDetail" hidden>
+              <h2 id="notesTitle" class="detail-title"></h2>
+
+              <div class="detail-actions">
+                <button id="summaryButton" class="btn btn-secondary" type="button">
+                  Распознать текст и сделать конспект
+                </button>
+
+                <select id="summaryDetail" class="select">
+                  <option value="brief">Краткий</option>
+                  <option value="medium">Средний</option>
+                  <option value="detailed" selected>Подробный (максимальный)</option>
+                </select>
+
+                <button id="notesEditButton" class="btn btn-secondary" type="button" hidden>
+                  Редактировать
+                </button>
+              </div>
+
+              <div id="summaryStatus" class="status" aria-live="polite"></div>
+
+              <div id="notesOutput" class="text-output summary-content"></div>
+              
+              <textarea id="notesEditor" class="text-editor" hidden></textarea>
+
+              <div id="notesEditorActions" class="detail-actions" hidden>
+                <button id="notesSaveButton" class="btn btn-record" type="button">
+                  Сохранить
+                </button>
+
+                <button id="notesCancelEditButton" class="btn btn-secondary" type="button">
+                  Отмена
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.10/pdfmake.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.10/vfs_fonts.js"></script>
+  <script type="module" src="js/main.js?v=7"></script>
+</body>
+</html>
