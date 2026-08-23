@@ -9,10 +9,23 @@ export class Recorder {
     this.recordDestination = null;
     this.chunks = [];
     this.mimeType = "";
+    this.nativeSampleRate = null;
   }
 
   get state() {
     return this.mediaRecorder ? this.mediaRecorder.state : "inactive";
+  }
+
+  getInfo() {
+    return {
+      nativeSampleRate: this.nativeSampleRate,
+      contextSampleRate: this.audioContext
+        ? this.audioContext.sampleRate
+        : null,
+      mimeType: this.mimeType || "default",
+      audioBitsPerSecond: 192000,
+      processing: this.recordDestination ? "filters+limiter" : "none"
+    };
   }
 
   selectMimeType() {
@@ -44,16 +57,25 @@ export class Recorder {
       }
     });
 
-    // Фильтры против жужжания:
-    // highpass — срезает низкочастотный гул,
-    // notch — давит сетевые 50 Гц,
-    // lowpass — срезает высокочастотное жужжание
+    // Пункт 1: узнаём нативную частоту микрофона
+    const track = this.stream.getAudioTracks()[0];
+    const trackSettings = track ? track.getSettings() : {};
+    this.nativeSampleRate = trackSettings.sampleRate || 48000;
+
     const AudioContextClass =
       window.AudioContext ||
       window.webkitAudioContext;
 
     if (AudioContextClass) {
-      this.audioContext = new AudioContextClass();
+      // Пункт 1: контекст на нативной частоте микрофона — без ресемплинга
+      try {
+        this.audioContext = new AudioContextClass({
+          sampleRate: this.nativeSampleRate
+        });
+      } catch (error) {
+        this.audioContext = new AudioContextClass();
+      }
+
       await this.audioContext.resume();
 
       const source = this.audioContext.createMediaStreamSource(this.stream);
@@ -71,16 +93,26 @@ export class Recorder {
       lowpass.type = "lowpass";
       lowpass.frequency.value = 12000;
 
+      // Пункт 5: лимитер против клиппинга
+      const limiter = this.audioContext.createDynamicsCompressor();
+      limiter.threshold.value = -6;
+      limiter.knee.value = 0;
+      limiter.ratio.value = 20;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.25;
+
       this.recordDestination = this.audioContext.createMediaStreamDestination();
 
       source.connect(highpass);
       highpass.connect(notch);
       notch.connect(lowpass);
-      lowpass.connect(this.recordDestination);
+      lowpass.connect(limiter);
+      limiter.connect(this.recordDestination);
     }
 
     this.mimeType = this.selectMimeType();
 
+    // Пункт 2: высокий битрейт
     const options = {
       audioBitsPerSecond: 192000
     };

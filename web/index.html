@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Диктофон</title>
-  <link rel="stylesheet" href="css/style.css?v=7" />
+  <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
   <div class="app">
@@ -25,6 +25,10 @@
 
         <button class="tab-button" data-tab="notes" type="button">
           Конспект
+        </button>
+
+        <button class="tab-button" data-tab="upload" type="button">
+          Загрузить
         </button>
       </nav>
 
@@ -83,6 +87,12 @@
         <section class="card">
           <h2 class="section-title">Записи</h2>
 
+          <div class="filter-row">
+            <button class="filter-button active" data-filter="all" type="button">Все</button>
+            <button class="filter-button" data-filter="recorded" type="button">Записанные</button>
+            <button class="filter-button" data-filter="uploaded" type="button">Загруженные</button>
+          </div>
+
           <div id="recordList" class="recordings-list"></div>
           <div id="recordEmpty" class="empty">Пока нет записей</div>
         </section>
@@ -92,6 +102,12 @@
         <div class="split-layout">
           <section class="card">
             <h2 class="section-title">Записи</h2>
+
+            <div class="filter-row">
+              <button class="filter-button active" data-filter="all" type="button">Все</button>
+              <button class="filter-button" data-filter="recorded" type="button">Записанные</button>
+              <button class="filter-button" data-filter="uploaded" type="button">Загруженные</button>
+            </div>
 
             <div id="textList" class="recordings-list selectable"></div>
             <div id="textEmpty" class="empty">Пока нет записей</div>
@@ -144,6 +160,12 @@
           <section class="card">
             <h2 class="section-title">Записи</h2>
 
+            <div class="filter-row">
+              <button class="filter-button active" data-filter="all" type="button">Все</button>
+              <button class="filter-button" data-filter="recorded" type="button">Записанные</button>
+              <button class="filter-button" data-filter="uploaded" type="button">Загруженные</button>
+            </div>
+
             <div id="notesList" class="recordings-list selectable"></div>
             <div id="notesEmpty" class="empty">Пока нет записей</div>
           </section>
@@ -175,7 +197,7 @@
               <div id="summaryStatus" class="status" aria-live="polite"></div>
 
               <div id="notesOutput" class="text-output summary-content"></div>
-              
+
               <textarea id="notesEditor" class="text-editor" hidden></textarea>
 
               <div id="notesEditorActions" class="detail-actions" hidden>
@@ -191,11 +213,38 @@
           </section>
         </div>
       </section>
+
+      <section id="tab-upload" class="tab-panel">
+        <section class="card">
+          <h2 class="section-title">Загрузка аудио</h2>
+
+          <div id="dropZone" class="drop-zone">
+            <div class="drop-zone-icon">⬆</div>
+            <p class="drop-zone-text">Перетащите файлы сюда</p>
+            <p class="drop-zone-hint">или</p>
+            <button id="pickFilesButton" class="btn btn-secondary" type="button">
+              Выбрать файлы
+            </button>
+            <input
+              id="fileInput"
+              type="file"
+              accept=".mp3,.wav,.ogg,.oga,.opus,.m4a,.aac,.flac,.webm,audio/*"
+              multiple
+              hidden
+            />
+            <p class="drop-zone-limit">
+              До 250 МБ (примерно 2 часа звука) • MP3, WAV, OGG, M4A, FLAC, WebM
+            </p>
+          </div>
+
+          <div id="uploadQueue" class="upload-queue"></div>
+        </section>
+      </section>
     </main>
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.10/pdfmake.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.10/vfs_fonts.js"></script>
-  <script type="module" src="js/main.js?v=7"></script>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>

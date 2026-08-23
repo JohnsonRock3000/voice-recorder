@@ -739,3 +739,177 @@ body {
 .summary-content strong {
   color: var(--text);
 }
+
+.drop-zone {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+
+  padding: 40px 20px;
+
+  border: 2px dashed var(--border-medium);
+  border-radius: 20px;
+
+  text-align: center;
+
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.drop-zone.dragover {
+  border-color: var(--selected-border);
+  background: var(--selected-bg);
+}
+
+.drop-zone.success {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.08);
+}
+
+.drop-zone-icon {
+  font-size: 40px;
+}
+
+.drop-zone-text {
+  margin: 0;
+
+  font-weight: 600;
+}
+
+.drop-zone-hint,
+.drop-zone-limit {
+  margin: 0;
+
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.drop-zone-limit {
+  font-size: 12px;
+}
+
+.upload-queue {
+  display: grid;
+  gap: 12px;
+
+  margin-top: 16px;
+}
+
+.upload-item {
+  display: grid;
+  gap: 10px;
+
+  padding: 14px;
+
+  border: 1px solid var(--border-soft);
+  border-radius: 16px;
+
+  background: var(--surface);
+}
+
+.upload-item.done {
+  border-color: rgba(34, 197, 94, 0.5);
+  background: rgba(34, 197, 94, 0.08);
+}
+
+.upload-item.error {
+  border-color: var(--danger-border);
+  background: var(--danger-hover);
+}
+
+.upload-item-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.upload-name-input {
+  flex: 1;
+}
+
+.upload-size {
+  color: var(--muted);
+  font-size: 12px;
+
+  white-space: nowrap;
+}
+
+.upload-progress {
+  height: 6px;
+
+  border-radius: 999px;
+
+  background: var(--surface-strong);
+
+  overflow: hidden;
+}
+
+.upload-progress-bar {
+  height: 100%;
+  width: 0%;
+
+  background: linear-gradient(90deg, #38bdf8, #6366f1);
+
+  transition: width 0.15s ease;
+}
+
+.upload-item.done .upload-progress-bar {
+  background: #22c55e;
+}
+
+.upload-status {
+  min-height: 16px;
+
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  margin-bottom: 14px;
+}
+
+.filter-button {
+  padding: 8px 14px;
+
+  border: 1px solid var(--border-medium);
+  border-radius: 999px;
+
+  background: transparent;
+
+  color: var(--muted);
+
+  font-size: 13px;
+  font-weight: 600;
+
+  cursor: pointer;
+}
+
+.filter-button:hover {
+  background: var(--surface-hover);
+}
+
+.filter-button.active {
+  background: var(--surface-strong);
+  border-color: var(--card-border);
+  color: var(--text);
+}
+
+.source-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+
+  width: fit-content;
+
+  margin-top: 6px;
+  padding: 2px 8px;
+
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+
+  color: var(--muted);
+  font-size: 11px;
+}

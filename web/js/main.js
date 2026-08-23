@@ -1,6 +1,6 @@
-import { Recorder } from "./recorder.js?v=6";
-import * as storage from "./storage.js?v=6";
-import { sendLog, transcribeBlob, summarizeText } from "./api.js?v=7";
+import { Recorder } from "./recorder.js";
+import * as storage from "./storage.js";
+import { sendLog, transcribeBlob, summarizeText } from "./api.js";
 
 function on(element, event, handler) {
   if (element) {
@@ -15,11 +15,13 @@ function setHidden(element, value) {
 }
 
 const tabs = Array.from(document.querySelectorAll(".tab-button"));
+const filterButtons = Array.from(document.querySelectorAll(".filter-button"));
 
 const panels = {
   record: document.getElementById("tab-record"),
   text: document.getElementById("tab-text"),
-  notes: document.getElementById("tab-notes")
+  notes: document.getElementById("tab-notes"),
+  upload: document.getElementById("tab-upload")
 };
 
 const timerElement = document.getElementById("timer");
@@ -29,6 +31,11 @@ const stopButton = document.getElementById("stopButton");
 const recordStatus = document.getElementById("recordStatus");
 const recordingNameInput = document.getElementById("recordingName");
 const themeToggle = document.getElementById("themeToggle");
+
+const dropZone = document.getElementById("dropZone");
+const pickFilesButton = document.getElementById("pickFilesButton");
+const fileInput = document.getElementById("fileInput");
+const uploadQueue = document.getElementById("uploadQueue");
 
 const recordList = document.getElementById("recordList");
 const recordEmpty = document.getElementById("recordEmpty");
@@ -54,6 +61,7 @@ const notesDetailEmpty = document.getElementById("notesDetailEmpty");
 const notesDetail = document.getElementById("notesDetail");
 const notesTitle = document.getElementById("notesTitle");
 const summaryButton = document.getElementById("summaryButton");
+const summaryDetailSelect = document.getElementById("summaryDetail");
 const notesEditButton = document.getElementById("notesEditButton");
 const summaryStatus = document.getElementById("summaryStatus");
 const notesOutput = document.getElementById("notesOutput");
@@ -61,7 +69,12 @@ const notesEditor = document.getElementById("notesEditor");
 const notesEditorActions = document.getElementById("notesEditorActions");
 const notesSaveButton = document.getElementById("notesSaveButton");
 const notesCancelEditButton = document.getElementById("notesCancelEditButton");
-const summaryDetailSelect = document.getElementById("summaryDetail");
+
+const ACCEPTED_EXTENSIONS = [
+  "mp3", "wav", "ogg", "oga", "opus", "m4a", "aac", "flac", "webm"
+];
+
+const MAX_FILE_SIZE = 250 * 1024 * 1024;
 
 let recordings = [];
 
@@ -75,6 +88,11 @@ let isTranscribing = false;
 let isSummarizing = false;
 let processingId = null;
 
+let currentFilter = localStorage.getItem("voice-recorder-filter") || "all";
+
+let uploadQueueItems = [];
+let isProcessingQueue = false;
+
 const textStatusById = new Map();
 const notesStatusById = new Map();
 
@@ -82,16 +100,14 @@ let currentAudio = null;
 let currentUrl = null;
 let currentPlayButton = null;
 
-const STOP_WORDS = new Set((
-  "и в во не что он на я с со как а то все она так его но да ты к у же вы за бы по только ее мне было вот от меня еще нет о из ему теперь когда даже ну вдруг ли если уже или ни быть был него до вас нибудь опять уж вам ведь там потом себя ничего ей может они тут где есть надо ней для мы тебя их чем была сам чтоб без будто чего раз тоже себе под будет ж тогда кто этот потому этого какой совсем ним здесь этом один почти мой тем чтобы нее сейчас были куда зачем всех никогда можно при наконец два об другой хоть после над больше тот через эти нас про всего них какая много разве три эту моя впрочем свою этой перед иногда лучше чуть том нельзя такой им более всегда конечно всю между это тоже мочь"
-).split(/\s+/));
-
 init();
 
 async function init() {
   initTheme();
   bindTabs();
+  bindFilters();
   bindRecorder();
+  bindUpload();
   bindTranscribe();
   bindDownload();
   bindTextEdit();
@@ -125,6 +141,62 @@ function applyTheme(theme) {
 
   if (themeToggle) {
     themeToggle.checked = theme === "light";
+  }
+}
+
+function bindFilters() {
+  filterButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      currentFilter = button.dataset.filter;
+
+      localStorage.setItem("voice-recorder-filter", currentFilter);
+
+      updateFilterButtons();
+      renderAll();
+    });
+  });
+
+  updateFilterButtons();
+}
+
+function updateFilterButtons() {
+  filterButtons.forEach((button) => {
+    button.classList.toggle(
+      "active",
+      button.dataset.filter === currentFilter
+    );
+  });
+}
+
+function filteredRecordings() {
+  return recordings.filter((item) => {
+    const source = item.source === "uploaded" ? "uploaded" : "recorded";
+
+    if (currentFilter === "uploaded") {
+      return source === "uploaded";
+    }
+
+    if (currentFilter === "recorded") {
+      return source === "recorded";
+    }
+
+    return true;
+  });
+}
+
+function setEmptyState(emptyEl, total, filtered) {
+  if (!emptyEl) {
+    return;
+  }
+
+  if (total === 0) {
+    emptyEl.textContent = "Пока нет записей";
+    emptyEl.style.display = "block";
+  } else if (filtered === 0) {
+    emptyEl.textContent = "Нет записей с выбранным фильтром";
+    emptyEl.style.display = "block";
+  } else {
+    emptyEl.style.display = "none";
   }
 }
 
@@ -230,6 +302,18 @@ function sanitizeFileName(name) {
     .trim();
 }
 
+function formatBytes(bytes) {
+  if (bytes < 1024) {
+    return bytes + " Б";
+  }
+
+  if (bytes < 1024 * 1024) {
+    return (bytes / 1024).toFixed(1) + " КБ";
+  }
+
+  return (bytes / (1024 * 1024)).toFixed(1) + " МБ";
+}
+
 function updateTimer() {
   if (timerElement) {
     timerElement.textContent = formatTime(elapsedSeconds);
@@ -319,6 +403,8 @@ async function startRecording() {
     });
 
     await recorder.start();
+
+        await sendLog("info", "recorder_settings", recorder.getInfo());
 
     setControlsState("recording");
 
@@ -411,7 +497,8 @@ async function stopRecording() {
       text: "",
       transcribedAt: null,
       summary: "",
-      summarizedAt: null
+      summarizedAt: null,
+      source: "recorded"
     };
 
     try {
@@ -452,16 +539,292 @@ async function stopRecording() {
   setControlsState("idle");
 }
 
+function bindUpload() {
+  on(pickFilesButton, "click", () => {
+    if (fileInput) {
+      fileInput.click();
+    }
+  });
+
+  on(fileInput, "change", () => {
+    handleFiles(Array.from(fileInput.files || []));
+    fileInput.value = "";
+  });
+
+  if (dropZone) {
+    dropZone.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      dropZone.classList.add("dragover");
+    });
+
+    dropZone.addEventListener("dragleave", () => {
+      dropZone.classList.remove("dragover");
+    });
+
+    dropZone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      dropZone.classList.remove("dragover");
+
+      handleFiles(Array.from(event.dataTransfer.files || []));
+    });
+  }
+}
+
+async function handleFiles(files) {
+  for (const file of files) {
+    const item = createUploadItem(file);
+
+    uploadQueueItems.push(item);
+
+    if (uploadQueue) {
+      uploadQueue.appendChild(item.row);
+    }
+
+    await sendLog("info", "upload_queued", {
+      file: file.name,
+      size: file.size
+    });
+  }
+
+  processQueue();
+}
+
+function createUploadItem(file) {
+  const row = document.createElement("div");
+  row.className = "upload-item";
+
+  const top = document.createElement("div");
+  top.className = "upload-item-top";
+
+  const nameInput = document.createElement("input");
+  nameInput.type = "text";
+  nameInput.className = "name-input upload-name-input";
+  nameInput.maxLength = 80;
+  nameInput.value = file.name.replace(/\.[^/.]+$/, "");
+
+  const size = document.createElement("span");
+  size.className = "upload-size";
+  size.textContent = formatBytes(file.size);
+
+  top.append(nameInput, size);
+
+  const progress = document.createElement("div");
+  progress.className = "upload-progress";
+
+  const bar = document.createElement("div");
+  bar.className = "upload-progress-bar";
+  progress.appendChild(bar);
+
+  const status = document.createElement("div");
+  status.className = "upload-status";
+  status.textContent = "В очереди...";
+
+  row.append(top, progress, status);
+
+  return {
+    file,
+    row,
+    bar,
+    status,
+    nameInput,
+    state: "pending"
+  };
+}
+
+async function processQueue() {
+  if (isProcessingQueue) {
+    return;
+  }
+
+  isProcessingQueue = true;
+
+  for (const item of uploadQueueItems) {
+    if (item.state === "pending") {
+      await processUpload(item);
+    }
+  }
+
+  isProcessingQueue = false;
+}
+
+function readFileWithProgress(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.onprogress = (event) => {
+      if (event.lengthComputable) {
+        onProgress((event.loaded / event.total) * 70);
+      }
+    };
+
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+async function probeAudioDuration(buffer) {
+  const AudioContextClass =
+    window.AudioContext ||
+    window.webkitAudioContext;
+
+  if (!AudioContextClass) {
+    return 0;
+  }
+
+  const context = new AudioContextClass();
+
+  try {
+    const decoded = await context.decodeAudioData(buffer.slice(0));
+    return decoded.duration || 0;
+  } finally {
+    await context.close();
+  }
+}
+
+function failUpload(item, message) {
+  item.state = "error";
+
+  item.row.classList.add("error");
+  item.status.textContent = message;
+  item.bar.style.width = "100%";
+}
+
+function flashDropZoneSuccess() {
+  if (!dropZone) {
+    return;
+  }
+
+  dropZone.classList.add("success");
+
+  setTimeout(() => {
+    dropZone.classList.remove("success");
+  }, 1500);
+}
+
+async function processUpload(item) {
+  item.state = "processing";
+
+  const extension = (item.file.name.split(".").pop() || "").toLowerCase();
+  const isAudioType = (item.file.type || "").startsWith("audio/");
+
+  if (!ACCEPTED_EXTENSIONS.includes(extension) && !isAudioType) {
+    failUpload(item, "Неподдерживаемый формат файла");
+
+    await sendLog("warn", "upload_rejected", {
+      file: item.file.name,
+      reason: "unsupported_format"
+    });
+    return;
+  }
+
+  if (item.file.size > MAX_FILE_SIZE) {
+    failUpload(
+      item,
+      "Файл больше лимита 250 МБ (примерно 2 часа звука)"
+    );
+
+    await sendLog("warn", "upload_rejected", {
+      file: item.file.name,
+      reason: "too_large",
+      size: item.file.size
+    });
+    return;
+  }
+
+  try {
+    item.status.textContent = "Чтение файла...";
+
+    const buffer = await readFileWithProgress(item.file, (progress) => {
+      item.bar.style.width = progress + "%";
+    });
+
+    item.status.textContent = "Проверка формата...";
+    item.bar.style.width = "80%";
+
+    const duration = await probeAudioDuration(buffer);
+
+    item.status.textContent = "Сохранение...";
+    item.bar.style.width = "90%";
+
+    const id = createId();
+    const defaultName = item.file.name.replace(/\.[^/.]+$/, "");
+    const title = item.nameInput.value.trim() || defaultName;
+    const mimeType = item.file.type || `audio/${extension}`;
+
+    const recording = {
+      id,
+      title,
+      createdAt: Date.now(),
+      duration: Math.round(duration),
+      mimeType,
+      blob: new Blob([buffer], { type: mimeType }),
+      text: "",
+      transcribedAt: null,
+      summary: "",
+      summarizedAt: null,
+      source: "uploaded"
+    };
+
+    await storage.saveRecording(recording);
+
+    item.bar.style.width = "100%";
+    item.state = "done";
+
+    item.row.classList.add("done");
+    item.status.textContent = "Готово";
+
+    flashDropZoneSuccess();
+
+    await sendLog("info", "upload_success", {
+      id,
+      title,
+      size: item.file.size,
+      duration: Math.round(duration)
+    });
+
+    await refreshRecordings();
+  } catch (error) {
+    console.error(error);
+
+    failUpload(
+      item,
+      error && error.name === "EncodingError"
+        ? "Неподдерживаемый формат: не удалось прочитать аудио"
+        : (error.message || "Ошибка загрузки файла")
+    );
+
+    await sendLog("error", "upload_error", {
+      file: item.file.name,
+      error: String(error)
+    });
+  }
+}
+
+function createSourceBadge(item) {
+  const badge = document.createElement("div");
+  badge.className = "source-badge";
+
+  badge.textContent = item.source === "uploaded"
+    ? "⬆ Загружено"
+    : "🎙 Записано";
+
+  return badge;
+}
+
 function renderRecordList() {
   if (!recordList || !recordEmpty) {
     return;
   }
 
+  const list = filteredRecordings();
+
   recordList.innerHTML = "";
 
-  recordEmpty.style.display = recordings.length ? "none" : "block";
+  setEmptyState(recordEmpty, recordings.length, list.length);
 
-  recordings.forEach((item) => {
+  list.forEach((item) => {
     recordList.appendChild(createRecordListItem(item));
   });
 }
@@ -487,7 +850,7 @@ function createRecordListItem(item) {
   meta.className = "recording-meta";
   meta.textContent = `${formatDuration(item.duration)} • ${formatDateTime(item.createdAt)}`;
 
-  info.append(title, meta);
+  info.append(title, meta, createSourceBadge(item));
 
   const renameButton = document.createElement("button");
   renameButton.type = "button";
@@ -733,11 +1096,13 @@ function renderTextList() {
     return;
   }
 
+  const list = filteredRecordings();
+
   textList.innerHTML = "";
 
-  textEmpty.style.display = recordings.length ? "none" : "block";
+  setEmptyState(textEmpty, recordings.length, list.length);
 
-  recordings.forEach((item) => {
+  list.forEach((item) => {
     const button = document.createElement("button");
 
     button.type = "button";
@@ -755,7 +1120,7 @@ function renderTextList() {
     state.dataset.kind = "text";
     setStateLine(state, item);
 
-    button.append(title, meta, state);
+    button.append(title, meta, createSourceBadge(item), state);
 
     button.addEventListener("click", () => {
       selectTextRecording(item.id);
@@ -816,106 +1181,78 @@ function bindTranscribe() {
   on(transcribeButton, "click", handleTranscribe);
 }
 
-async function handleSummary() {
-  if (isSummarizing || isTranscribing) {
+async function handleTranscribe() {
+  if (isTranscribing || isSummarizing) {
     return;
   }
 
-  const recording = findRecording(selectedNotesId);
+  const recording = findRecording(selectedTextId);
 
   if (!recording) {
     return;
   }
 
   if (!recording.blob) {
-    setNotesStatus(recording.id, "Нет аудио для распознавания");
+    setTextStatus(recording.id, "Нет аудио для распознавания");
     return;
   }
 
-  isSummarizing = true;
+  isTranscribing = true;
   processingId = recording.id;
 
-  if (summaryButton) summaryButton.disabled = true;
+  if (transcribeButton) transcribeButton.disabled = true;
+
+  setTextStatus(recording.id, "Отправка аудио на сервер...");
 
   renderTextList();
   renderNotesList();
 
+  await sendLog("info", "transcription_requested", {
+    id: recording.id
+  });
+
   try {
-    if (!recording.text) {
-      setNotesStatus(recording.id, "Распознавание текста...");
+    const text = await transcribeBlob(recording.blob);
 
-      await sendLog("info", "transcription_requested", {
-        id: recording.id,
-        source: "notes"
-      });
+    setTextStatus(recording.id, "Сохранение текста...");
 
-      const text = await transcribeBlob(recording.blob);
-
-      recording.text = text;
-      recording.transcribedAt = Date.now();
-
-      await storage.updateRecording(recording);
-
-      setTextStatus(recording.id, "Текст распознан");
-    }
-
-    setNotesStatus(
-      recording.id,
-      "Нейросеть обрабатывает текст (это может занять несколько минут)..."
-    );
-
-    const detail = summaryDetailSelect
-      ? summaryDetailSelect.value
-      : "detailed";
-
-    await sendLog("info", "summarize_requested", {
-      id: recording.id,
-      detail
-    });
-
-    const result = await summarizeText(recording.text, detail);
-
-    if (result.cleaned) {
-      recording.text = result.cleaned;
-    }
-
-    recording.summary = result.summary || "";
-    recording.summarizedAt = Date.now();
+    recording.text = text;
+    recording.transcribedAt = Date.now();
 
     await storage.updateRecording(recording);
 
     await refreshRecordings();
 
-    setNotesStatus(recording.id, "Конспект готов, текст очищен");
-    setTextStatus(recording.id, "Текст очищен нейросетью");
+    setTextStatus(recording.id, "Текст сохранён");
 
-    await sendLog("info", "summary_created", {
-      id: recording.id
+    await sendLog("info", "transcription_success", {
+      id: recording.id,
+      textLength: text.length
     });
   } catch (error) {
     console.error(error);
 
-    let message = error.message || "Ошибка создания конспекта";
+    let message = error.message || "Ошибка распознавания текста";
 
     if (error instanceof TypeError) {
-      message = "Нет интернета или сервис YandexGPT недоступен.";
+      message = "Нет интернета или сервис распознавания недоступен.";
     }
 
-    setNotesStatus(recording.id, message);
+    setTextStatus(recording.id, message);
 
-    await sendLog("error", "summary_error", {
+    await sendLog("error", "transcription_error", {
       id: recording.id,
       error: String(error)
     });
   } finally {
-    isSummarizing = false;
+    isTranscribing = false;
     processingId = null;
 
-    if (summaryButton) summaryButton.disabled = false;
+    if (transcribeButton) transcribeButton.disabled = false;
 
     renderTextList();
     renderNotesList();
-    renderNotesDetail();
+    renderTextDetail();
   }
 }
 
@@ -1062,60 +1399,6 @@ function bindTextEdit() {
   });
 }
 
-function makeSummary(text) {
-  const clean = (text || "").trim();
-
-  if (!clean) {
-    return "";
-  }
-
-  const sentences = clean.match(/[^.!?\n]+[.!?]*/g) || [clean];
-
-  if (sentences.length <= 3) {
-    return clean;
-  }
-
-  const freq = new Map();
-  const allWords = clean.toLowerCase().match(/[а-яёa-z0-9]+/gi) || [];
-
-  for (const word of allWords) {
-    if (word.length < 4 || STOP_WORDS.has(word)) {
-      continue;
-    }
-
-    freq.set(word, (freq.get(word) || 0) + 1);
-  }
-
-  const scored = sentences.map((sentence, index) => {
-    const words = sentence.toLowerCase().match(/[а-яёa-z0-9]+/gi) || [];
-
-    let score = 0;
-
-    for (const word of words) {
-      score += freq.get(word) || 0;
-    }
-
-    return {
-      index,
-      sentence: sentence.trim(),
-      score: words.length ? score / words.length : 0
-    };
-  });
-
-  const count = Math.min(
-    5,
-    Math.max(2, Math.round(sentences.length * 0.25))
-  );
-
-  const top = scored
-    .slice()
-    .sort((a, b) => b.score - a.score)
-    .slice(0, count)
-    .sort((a, b) => a.index - b.index);
-
-  return top.map((item) => item.sentence).join("\n");
-}
-
 function bindSummary() {
   on(summaryButton, "click", handleSummary);
 }
@@ -1160,19 +1443,38 @@ async function handleSummary() {
 
       await storage.updateRecording(recording);
 
-      setTextStatus(recording.id, "Текст сохранён");
+      setTextStatus(recording.id, "Текст распознан");
     }
 
-    setNotesStatus(recording.id, "Формирование конспекта...");
+    setNotesStatus(
+      recording.id,
+      "Нейросеть обрабатывает текст (это может занять несколько минут)..."
+    );
 
-    recording.summary = makeSummary(recording.text);
+    const detail = summaryDetailSelect
+      ? summaryDetailSelect.value
+      : "detailed";
+
+    await sendLog("info", "summarize_requested", {
+      id: recording.id,
+      detail
+    });
+
+    const result = await summarizeText(recording.text, detail);
+
+    if (result.cleaned) {
+      recording.text = result.cleaned;
+    }
+
+    recording.summary = result.summary || "";
     recording.summarizedAt = Date.now();
 
     await storage.updateRecording(recording);
 
     await refreshRecordings();
 
-    setNotesStatus(recording.id, "Конспект готов");
+    setNotesStatus(recording.id, "Конспект готов, текст очищен");
+    setTextStatus(recording.id, "Текст очищен нейросетью");
 
     await sendLog("info", "summary_created", {
       id: recording.id
@@ -1180,10 +1482,13 @@ async function handleSummary() {
   } catch (error) {
     console.error(error);
 
-    setNotesStatus(
-      recording.id,
-      error.message || "Ошибка создания конспекта"
-    );
+    let message = error.message || "Ошибка создания конспекта";
+
+    if (error instanceof TypeError) {
+      message = "Нет интернета или сервис YandexGPT недоступен.";
+    }
+
+    setNotesStatus(recording.id, message);
 
     await sendLog("error", "summary_error", {
       id: recording.id,
@@ -1256,11 +1561,13 @@ function renderNotesList() {
     return;
   }
 
+  const list = filteredRecordings();
+
   notesList.innerHTML = "";
 
-  notesEmpty.style.display = recordings.length ? "none" : "block";
+  setEmptyState(notesEmpty, recordings.length, list.length);
 
-  recordings.forEach((item) => {
+  list.forEach((item) => {
     const button = document.createElement("button");
 
     button.type = "button";
@@ -1278,7 +1585,7 @@ function renderNotesList() {
     state.dataset.kind = "notes";
     setStateLine(state, item);
 
-    button.append(title, meta, state);
+    button.append(title, meta, createSourceBadge(item), state);
 
     button.addEventListener("click", () => {
       selectNotesRecording(item.id);
@@ -1318,7 +1625,8 @@ function renderNotesDetail() {
 
   if (notesOutput) {
     notesOutput.hidden = false;
-    notesOutput.innerHTML = renderMarkdown(recording.summary || "");  }
+    notesOutput.innerHTML = renderMarkdown(recording.summary || "");
+  }
 
   setHidden(notesEditor, true);
   setHidden(notesEditorActions, true);
