@@ -390,6 +390,15 @@ func summarizeStatusHandler() http.HandlerFunc {
 		}
 		summarizeOpsMutex.RUnlock()
 
+		if response["status"] == "done" || response["error"] != nil {
+			go func(id string) {
+				time.Sleep(60 * time.Second)
+				summarizeOpsMutex.Lock()
+				delete(summarizeOperations, id)
+				summarizeOpsMutex.Unlock()
+			}(operationID)
+		}
+
 		writeJSON(w, http.StatusOK, response)
 	}
 }
@@ -434,11 +443,16 @@ func main() {
 	mux.HandleFunc("/api/summarize", summarizeStreamHandler(appLogger, llmClient))
 	mux.HandleFunc("/api/summarize-status", summarizeStatusHandler())
 
-	mux.Handle("/", http.FileServer(http.Dir("web")))
-
+	fileServer := http.FileServer(http.Dir("web"))
+	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+		w.Header().Set("Pragma", "no-cache")
+		w.Header().Set("Expires", "0")
+		fileServer.ServeHTTP(w, r)
+	}))
 	handler := loggingMiddleware(mux, appLogger)
 
-	addr := ":" + cfg.Port
+	addr := cfg.Host + ":" + cfg.Port
 
 	appLogger.Info("server_start", map[string]any{
 		"addr":          addr,

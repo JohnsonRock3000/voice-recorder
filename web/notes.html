@@ -26,9 +26,75 @@
   <div class="app">
     <aside class="sidebar card">
       <div class="brand">Заметки</div>
+
+      <button id="createNoteButton" class="btn btn-record create-note-button" type="button">
+        Создать заметку
+      </button>
+
+      <nav id="themeTabs" class="tabs"></nav>
     </aside>
 
-    <main class="content"></main>
+    <main class="content">
+      <div class="split-layout">
+        <section class="card">
+          <h2 class="section-title" id="notesListTitle">Заметки</h2>
+
+          <div id="notesList" class="recordings-list"></div>
+          <div id="notesEmpty" class="empty">Пока нет заметок</div>
+        </section>
+
+        <section class="card detail-card">
+          <div id="notesDetailEmpty" class="empty">
+            Выберите заметку слева или создайте новую
+          </div>
+
+          <div id="notesDetail" hidden>
+            <h2 id="noteTitle" class="detail-title"></h2>
+            <div id="savedIndicator" class="saved-indicator"></div>
+            <textarea
+              id="noteContent"
+              class="text-editor notes-content"
+              placeholder="Запишите то, что нужно запомнить..."
+            ></textarea>
+          </div>
+        </section>
+      </div>
+    </main>
   </div>
+
+  <div id="noteModalOverlay" class="modal-overlay" hidden>
+    <div class="modal card">
+      <h2 class="section-title">Новая заметка</h2>
+
+      <div class="modal-field">
+        <label class="name-label" for="noteTitleInput">Название *</label>
+        <input id="noteTitleInput" class="name-input" type="text" autocomplete="off" />
+        <div id="noteTitleError" class="field-error"></div>
+      </div>
+
+      <div class="modal-field">
+        <label class="name-label" for="noteThemeInput">Тема</label>
+        <input id="noteThemeInput" class="name-input" type="text" autocomplete="off" />
+        <div id="noteThemeError" class="field-error"></div>
+      </div>
+
+      <div class="modal-field">
+        <label class="name-label" for="noteDescInput">Краткое описание</label>
+        <input id="noteDescInput" class="name-input" type="text" autocomplete="off" />
+        <div id="noteDescError" class="field-error"></div>
+      </div>
+
+      <div class="detail-actions">
+        <button id="noteSaveButton" class="btn btn-record" type="button" disabled>
+          Сохранить
+        </button>
+        <button id="noteCancelModal" class="btn btn-secondary" type="button">
+          Отмена
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/notes.js"></script>
 </body>
 </html>

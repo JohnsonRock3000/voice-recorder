@@ -26,14 +26,168 @@
   <div class="app">
     <aside class="sidebar card">
       <div class="brand">Кошелёк</div>
+
+      <button id="addTxButton" class="btn btn-record wallet-action-button" type="button">
+        Добавить операцию
+      </button>
+
+      <button id="addAccountButton" class="btn btn-secondary wallet-action-button" type="button">
+        Новый счёт
+      </button>
+
+      <div id="accountList" class="wallet-accounts"></div>
     </aside>
 
     <main class="content">
+      <section class="card wallet-summary-card">
+        <div class="name-label" id="totalBalanceLabel">Общий баланс</div>
+        <div id="totalBalance" class="wallet-total">0 ₽</div>
+
+        <div class="wallet-month-stats">
+          <div class="wallet-stat income">
+            <span>Доходы за месяц</span>
+            <strong id="monthIncome">+0 ₽</strong>
+          </div>
+          <div class="wallet-stat expense">
+            <span>Расходы за месяц</span>
+            <strong id="monthExpense">−0 ₽</strong>
+          </div>
+        </div>
+      </section>
+
       <section class="card">
-        <h2 class="section-title">Кошелёк</h2>
-        <p class="empty">Раздел в разработке</p>
+        <div class="wallet-month-nav">
+          <button id="prevMonth" class="btn btn-secondary" type="button">←</button>
+          <div id="monthLabel" class="wallet-month-label"></div>
+          <button id="nextMonth" class="btn btn-secondary" type="button">→</button>
+        </div>
+
+        <div class="wallet-analytics">
+          <div id="donutWrap" class="wallet-donut-wrap"></div>
+          <div id="topCategories" class="wallet-top"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="section-title" id="txListTitle">Операции</h2>
+
+        <div id="txList" class="wallet-tx-list"></div>
+        <div id="txEmpty" class="empty">За выбранный месяц операций нет</div>
       </section>
     </main>
   </div>
+
+  <div id="txModalOverlay" class="modal-overlay" hidden>
+    <div class="modal card">
+      <h2 class="section-title" id="txModalTitle">Новая операция</h2>
+
+      <div class="type-switch" id="txTypeSwitch">
+        <button type="button" data-type="expense" class="active">Расход</button>
+        <button type="button" data-type="income">Доход</button>
+        <button type="button" data-type="transfer">Перевод</button>
+      </div>
+
+      <div class="modal-field">
+        <label class="name-label" for="txAmountInput">Сумма, ₽ *</label>
+        <input id="txAmountInput" class="name-input" type="text" inputmode="decimal" placeholder="0" />
+        <div id="txAmountError" class="field-error"></div>
+      </div>
+
+      <div class="modal-field" id="txAccountField">
+        <label class="name-label" for="txAccountSelect">Счёт *</label>
+        <select id="txAccountSelect" class="select"></select>
+      </div>
+
+      <div class="modal-field" id="txCategoryField">
+        <label class="name-label" for="txCategorySelect">Категория *</label>
+        <select id="txCategorySelect" class="select"></select>
+        <input id="txCustomCategoryInput" class="name-input" type="text"
+          maxlength="100" placeholder="Своя категория" hidden />
+      </div>
+
+      <div class="modal-field" id="txFromField" hidden>
+        <label class="name-label" for="txFromSelect">Откуда *</label>
+        <select id="txFromSelect" class="select"></select>
+      </div>
+
+      <div class="modal-field" id="txToField" hidden>
+        <label class="name-label" for="txToSelect">Куда *</label>
+        <select id="txToSelect" class="select"></select>
+      </div>
+
+      <div class="modal-field">
+        <label class="name-label" for="txNoteInput">Комментарий</label>
+        <input id="txNoteInput" class="name-input" type="text" maxlength="100" />
+      </div>
+
+      <div class="modal-field">
+        <label class="name-label" for="txDateInput">Дата *</label>
+        <input id="txDateInput" class="name-input" type="date" />
+      </div>
+
+      <div class="detail-actions">
+        <button id="txSaveButton" class="btn btn-record" type="button">Сохранить</button>
+        <button id="txCancelModal" class="btn btn-secondary" type="button">Отмена</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="accountModalOverlay" class="modal-overlay" hidden>
+    <div class="modal card">
+      <h2 class="section-title" id="accountModalTitle">Новый счёт</h2>
+
+      <div class="modal-field">
+        <label class="name-label" for="accountNameInput">Название *</label>
+        <input id="accountNameInput" class="name-input" type="text" maxlength="100" />
+        <div id="accountNameError" class="field-error"></div>
+      </div>
+
+      <div class="modal-field">
+        <label class="name-label" for="accountTypeSelect">Тип счёта</label>
+        <select id="accountTypeSelect" class="select"></select>
+        <input id="customTypeInput" class="name-input" type="text"
+          maxlength="100" placeholder="Свой тип (например: Крипта)" hidden />
+        <div id="iconPicker" class="icon-picker" hidden></div>
+      </div>
+
+      <div class="modal-field">
+        <label class="name-label">Цвет</label>
+        <div id="colorPicker" class="color-picker"></div>
+      </div>
+
+      <div class="modal-field">
+        <label class="name-label" for="startBalanceInput">Стартовый баланс, ₽</label>
+        <input id="startBalanceInput" class="name-input" type="text" inputmode="decimal" placeholder="0" />
+      </div>
+
+      <div class="modal-field" id="passwordField" hidden>
+        <label class="name-label" for="accountPasswordInput" id="passwordLabel">Пароль</label>
+        <input id="accountPasswordInput" class="name-input" type="password" />
+        <div id="accountPasswordError" class="field-error"></div>
+        <div class="name-label">Пароль защищает стартовый баланс от изменений.</div>
+      </div>
+
+      <div class="detail-actions">
+        <button id="accountSaveButton" class="btn btn-record" type="button">Сохранить</button>
+        <button id="accountCancelModal" class="btn btn-secondary" type="button">Отмена</button>
+        <button id="accountDeleteButton" class="btn btn-danger" type="button" hidden>Удалить</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="txDetailOverlay" class="modal-overlay" hidden>
+    <div class="modal card">
+      <h2 class="section-title" id="txDetailTitle"></h2>
+      <div id="txDetailBody" class="wallet-detail-body"></div>
+
+      <div class="detail-actions">
+        <button id="txDetailEditButton" class="btn btn-secondary" type="button">Редактировать</button>
+        <button id="txDetailDeleteButton" class="btn btn-danger" type="button">Удалить</button>
+        <button id="txDetailClose" class="btn btn-secondary" type="button">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/wallet.js"></script>
 </body>
 </html>
