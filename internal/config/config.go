@@ -15,6 +15,7 @@ type Config struct {
 	YandexAccessKey  string
 	YandexSecretKey  string
 	LLMModel         string
+	Host             string
 }
 
 func Load() Config {
@@ -29,6 +30,7 @@ func Load() Config {
 		YandexAccessKey:  os.Getenv("YANDEX_ACCESS_KEY"),
 		YandexSecretKey:  os.Getenv("YANDEX_SECRET_KEY"),
 		LLMModel:         getEnv("YANDEX_LLM_MODEL", "yandexgpt"),
+		Host:             getEnv("HOST", "127.0.0.1"),
 	}
 }
 
@@ -69,6 +71,10 @@ func loadDotEnv(path string) {
 		if os.Getenv(key) == "" {
 			os.Setenv(key, value)
 		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		return
 	}
 }
 
