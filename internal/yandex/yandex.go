@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go/aws"
@@ -36,7 +37,7 @@ func New(apiKey, folderID, language, bucketName, accessKey, secretKey string) *C
 		accessKey:  accessKey,
 		secretKey:  secretKey,
 		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
+			Timeout: 60 * time.Second,
 		},
 	}
 }
@@ -193,7 +194,7 @@ func (c *Client) startRecognition(ctx context.Context, audioURL string) (string,
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("нет интернета или сервис Yandex недоступен: %w", err)
 	}
 	defer resp.Body.Close()
 
@@ -243,6 +244,9 @@ func (c *Client) waitForResult(ctx context.Context, operationID string) (string,
 		case <-ticker.C:
 			currentOperation, err := c.getOperation(ctx, operationID)
 			if err != nil {
+				if isTransient(err) {
+					continue
+				}
 				return "", err
 			}
 
@@ -262,48 +266,82 @@ func (c *Client) waitForResult(ctx context.Context, operationID string) (string,
 	}
 }
 
+func isTransient(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	message := err.Error()
+
+	return strings.Contains(message, "DNS") ||
+		strings.Contains(message, "server misbehaving") ||
+		strings.Contains(message, "no such host") ||
+		strings.Contains(message, "i/o timeout") ||
+		strings.Contains(message, "connection reset") ||
+		strings.Contains(message, "EOF") ||
+		strings.Contains(message, "temporary failure")
+}
+
 func (c *Client) getOperation(ctx context.Context, operationID string) (operation, error) {
 	endpoint := "https://operation.api.cloud.yandex.net/operations/" +
 		url.PathEscape(operationID)
 
-	req, err := http.NewRequestWithContext(
-		ctx,
-		http.MethodGet,
-		endpoint,
-		nil,
-	)
-	if err != nil {
-		return operation{}, err
-	}
+	maxRetries := 3
+	var lastErr error
 
-	req.Header.Set("Authorization", "Api-Key "+c.apiKey)
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return operation{}, err
-	}
-	defer resp.Body.Close()
-
-	bodyBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return operation{}, err
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return operation{}, fmt.Errorf(
-			"yandex operation request failed with status %d: %s",
-			resp.StatusCode,
-			truncate(string(bodyBytes), 300),
+	for attempt := 0; attempt < maxRetries; attempt++ {
+		req, err := http.NewRequestWithContext(
+			ctx,
+			http.MethodGet,
+			endpoint,
+			nil,
 		)
+		if err != nil {
+			return operation{}, err
+		}
+
+		req.Header.Set("Authorization", "Api-Key "+c.apiKey)
+
+		resp, err := c.httpClient.Do(req)
+		if err != nil {
+			lastErr = err
+
+			if isTransient(err) && attempt < maxRetries-1 {
+				time.Sleep(time.Duration(attempt+1) * 2 * time.Second)
+				continue
+			}
+
+			return operation{}, fmt.Errorf(
+				"нет интернета или Yandex API недоступен: %w",
+				err,
+			)
+		}
+
+		bodyBytes, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+
+		if err != nil {
+			return operation{}, err
+		}
+
+		if resp.StatusCode != http.StatusOK {
+			return operation{}, fmt.Errorf(
+				"yandex operation request failed with status %d: %s",
+				resp.StatusCode,
+				truncate(string(bodyBytes), 300),
+			)
+		}
+
+		var op operation
+
+		if err := json.Unmarshal(bodyBytes, &op); err != nil {
+			return operation{}, err
+		}
+
+		return op, nil
 	}
 
-	var op operation
-
-	if err := json.Unmarshal(bodyBytes, &op); err != nil {
-		return operation{}, err
-	}
-
-	return op, nil
+	return operation{}, lastErr
 }
 
 func extractText(response recognitionResponse) string {
