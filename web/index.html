@@ -1,18 +1,28 @@
 <!doctype html>
 <html lang="ru">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Диктофон</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
+
 <body>
+  <div class="app-menu">
+    <details class="app-menu-details">
+      <summary class="app-menu-button">Меню</summary>
+      <nav class="app-menu-list">
+        <a class="app-menu-item active" href="/">Диктофон</a>
+        <a class="app-menu-item" href="/notes.html">Заметки</a>
+        <a class="app-menu-item" href="/wallet.html">Кошелёк</a>
+      </nav>
+    </details>
+  </div>
+
   <div class="app">
     <aside class="sidebar card">
       <div class="brand">Диктофон</div>
-      <p class="sidebar-note">
-        Логи сохраняются при каждом запуске сервера
-      </p>
 
       <nav class="tabs">
         <button class="tab-button active" data-tab="record" type="button">
@@ -53,12 +63,7 @@
               Начать запись
             </button>
 
-            <button
-              id="pauseResumeButton"
-              class="btn btn-secondary"
-              type="button"
-              disabled
-            >
+            <button id="pauseResumeButton" class="btn btn-secondary" type="button" disabled>
               Пауза
             </button>
 
@@ -71,14 +76,16 @@
             <label class="name-label" for="recordingName">
               Название записи (необязательно)
             </label>
-            <input
-              id="recordingName"
-              class="name-input"
-              type="text"
-              maxlength="80"
-              placeholder="Например: конспект лекции"
-              autocomplete="off"
-            />
+            <input id="recordingName" class="name-input" type="text" maxlength="80"
+              placeholder="Например: конспект лекции" autocomplete="off" />
+          </div>
+
+          <div class="theme-row processing-row">
+            <span class="theme-row-label">Обработка звука (фильтры от гула)</span>
+            <label class="switch">
+              <input id="processingToggle" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
           </div>
 
           <div id="recordStatus" class="status" aria-live="polite"></div>
@@ -189,6 +196,10 @@
                   <option value="detailed" selected>Подробный (максимальный)</option>
                 </select>
 
+                <button id="notesDownloadButton" class="btn btn-secondary" type="button" hidden>
+                    Скачать PDF
+                  </button>
+
                 <button id="notesEditButton" class="btn btn-secondary" type="button" hidden>
                   Редактировать
                 </button>
@@ -225,13 +236,8 @@
             <button id="pickFilesButton" class="btn btn-secondary" type="button">
               Выбрать файлы
             </button>
-            <input
-              id="fileInput"
-              type="file"
-              accept=".mp3,.wav,.ogg,.oga,.opus,.m4a,.aac,.flac,.webm,audio/*"
-              multiple
-              hidden
-            />
+            <input id="fileInput" type="file" accept=".mp3,.wav,.ogg,.oga,.opus,.m4a,.aac,.flac,.webm,audio/*" multiple
+              hidden />
             <p class="drop-zone-limit">
               До 250 МБ (примерно 2 часа звука) • MP3, WAV, OGG, M4A, FLAC, WebM
             </p>
@@ -245,6 +251,7 @@
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.10/pdfmake.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.10/vfs_fonts.js"></script>
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/main.js?v=10"></script>
 </body>
+
 </html>

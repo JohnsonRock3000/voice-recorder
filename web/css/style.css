@@ -913,3 +913,116 @@ body {
   color: var(--muted);
   font-size: 11px;
 }
+
+.processing-row {
+  margin-top: 16px;
+}
+
+.notifications {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.notification {
+  padding: 12px 20px;
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  color: var(--text);
+  font-size: 14px;
+  opacity: 0;
+  transform: translateX(100%);
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.notification.show {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.app-menu {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 1000;
+}
+
+.app-menu-details {
+  position: relative;
+}
+
+.app-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  padding: 10px 16px;
+
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+
+  cursor: pointer;
+
+  list-style: none;
+}
+
+.app-menu-button::-webkit-details-marker {
+  display: none;
+}
+
+.app-menu-list {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+
+  display: grid;
+  gap: 4px;
+
+  min-width: 180px;
+  padding: 8px;
+
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+.app-menu-item {
+  padding: 10px 12px;
+
+  border-radius: 10px;
+
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+
+  text-decoration: none;
+}
+
+.app-menu-item:hover {
+  background: var(--surface-hover);
+}
+
+.app-menu-item.active {
+  background: var(--surface-strong);
+}
+
+.notifications {
+  top: 70px;
+}

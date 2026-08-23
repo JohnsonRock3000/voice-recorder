@@ -40,8 +40,8 @@ export async function transcribeBlob(blob) {
   return data.text;
 }
 
-export async function summarizeText(text, detail) {
-  const response = await fetch("/api/summarize", {
+export async function summarizeText(text, detail, onProgress) {
+  const startResponse = await fetch("/api/summarize", {
     method: "POST",
     headers: {
       "Content-Type": "application/json"
@@ -52,17 +52,43 @@ export async function summarizeText(text, detail) {
     })
   });
 
-  const data = await response.json().catch(() => ({}));
+  const startData = await startResponse.json().catch(() => ({}));
 
-  if (!response.ok) {
-    throw new Error(data.error || `Ошибка сервера: ${response.status}`);
+  if (!startResponse.ok) {
+    throw new Error(startData.error || `Ошибка сервера: ${startResponse.status}`);
   }
 
-  if (!data.summary) {
-    throw new Error("Сервер вернул пустой конспект");
+  if (!startData.operationId) {
+    throw new Error("Сервер не вернул operationId");
   }
 
-  return data;
+  const operationId = startData.operationId;
+
+  while (true) {
+    await new Promise(resolve => setTimeout(resolve, 500));
+
+    const statusResponse = await fetch(`/api/summarize-status?id=${operationId}`);
+    const statusData = await statusResponse.json().catch(() => ({}));
+
+    if (!statusResponse.ok) {
+      throw new Error(statusData.error || `Ошибка сервера: ${statusResponse.status}`);
+    }
+
+    if (onProgress) {
+      onProgress(statusData);
+    }
+
+    if (statusData.status === "done") {
+      if (!statusData.result || !statusData.result.summary) {
+        throw new Error("Сервер вернул пустой конспект");
+      }
+      return statusData.result;
+    }
+
+    if (statusData.status === "error") {
+      throw new Error(statusData.error || "Ошибка создания конспекта");
+    }
+  }
 }
 
 async function blobToWav16kMono(blob) {

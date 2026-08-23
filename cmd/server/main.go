@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"voice-recorder/internal/config"
@@ -243,7 +245,24 @@ type summarizeRequest struct {
 	Detail string `json:"detail"`
 }
 
-func summarizeHandler(appLogger *logger.Logger, llmClient *llm.Client) http.HandlerFunc {
+type SummarizeOperation struct {
+	ID       string           `json:"id"`
+	Status   string           `json:"status"`
+	Progress int              `json:"progress"`
+	Stage    string           `json:"stage"`
+	Result   *SummarizeResult `json:"result,omitempty"`
+	Error    string           `json:"error,omitempty"`
+}
+
+type SummarizeResult struct {
+	Cleaned string `json:"cleaned"`
+	Summary string `json:"summary"`
+}
+
+var summarizeOperations = make(map[string]*SummarizeOperation)
+var summarizeOpsMutex sync.RWMutex
+
+func summarizeStreamHandler(appLogger *logger.Logger, llmClient *llm.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{
@@ -258,10 +277,6 @@ func summarizeHandler(appLogger *logger.Logger, llmClient *llm.Client) http.Hand
 		var request summarizeRequest
 
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			appLogger.Warn("summarize_invalid", map[string]any{
-				"error": err.Error(),
-			})
-
 			writeJSON(w, http.StatusBadRequest, map[string]string{
 				"error": "invalid summarize payload",
 			})
@@ -275,35 +290,107 @@ func summarizeHandler(appLogger *logger.Logger, llmClient *llm.Client) http.Hand
 			return
 		}
 
-		appLogger.Info("summarize_started", map[string]any{
-			"textLength": len([]rune(request.Text)),
-			"detail":     request.Detail,
+		operationID := fmt.Sprintf("op-%d", time.Now().UnixNano())
+
+		summarizeOpsMutex.Lock()
+		summarizeOperations[operationID] = &SummarizeOperation{
+			ID:       operationID,
+			Status:   "processing",
+			Progress: 0,
+			Stage:    "Начало обработки...",
+		}
+		summarizeOpsMutex.Unlock()
+
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+
+			cleaned, summary, err := llmClient.Summarize(
+				ctx,
+				request.Text,
+				request.Detail,
+				func(stage string, progress int) {
+					summarizeOpsMutex.Lock()
+					if op, ok := summarizeOperations[operationID]; ok {
+						op.Stage = stage
+						op.Progress = progress
+					}
+					summarizeOpsMutex.Unlock()
+				},
+			)
+
+			summarizeOpsMutex.Lock()
+			op := summarizeOperations[operationID]
+
+			if err != nil {
+				op.Status = "error"
+				op.Error = err.Error()
+				appLogger.Error("summarize_failed", map[string]any{
+					"operationId": operationID,
+					"error":       err.Error(),
+				})
+			} else {
+				op.Status = "done"
+				op.Progress = 100
+				op.Stage = "Готово"
+				op.Result = &SummarizeResult{
+					Cleaned: cleaned,
+					Summary: summary,
+				}
+				appLogger.Info("summarize_success", map[string]any{
+					"operationId":   operationID,
+					"cleanedLength": len([]rune(cleaned)),
+					"summaryLength": len([]rune(summary)),
+				})
+			}
+			summarizeOpsMutex.Unlock()
+		}()
+
+		writeJSON(w, http.StatusAccepted, map[string]string{
+			"operationId": operationID,
 		})
+	}
+}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
-		defer cancel()
+func summarizeStatusHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		operationID := r.URL.Query().Get("id")
 
-		cleaned, summary, err := llmClient.Summarize(ctx, request.Text, request.Detail)
-		if err != nil {
-			appLogger.Error("summarize_failed", map[string]any{
-				"error": err.Error(),
-			})
-
-			writeJSON(w, http.StatusBadGateway, map[string]string{
-				"error": err.Error(),
+		if operationID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{
+				"error": "operation id is required",
 			})
 			return
 		}
 
-		appLogger.Info("summarize_success", map[string]any{
-			"cleanedLength": len([]rune(cleaned)),
-			"summaryLength": len([]rune(summary)),
-		})
+		summarizeOpsMutex.RLock()
+		op, exists := summarizeOperations[operationID]
+		summarizeOpsMutex.RUnlock()
 
-		writeJSON(w, http.StatusOK, map[string]string{
-			"cleaned": cleaned,
-			"summary": summary,
-		})
+		if !exists {
+			writeJSON(w, http.StatusNotFound, map[string]string{
+				"error": "operation not found",
+			})
+			return
+		}
+
+		summarizeOpsMutex.RLock()
+		response := map[string]any{
+			"status":   op.Status,
+			"progress": op.Progress,
+			"stage":    op.Stage,
+		}
+
+		if op.Result != nil {
+			response["result"] = op.Result
+		}
+
+		if op.Error != "" {
+			response["error"] = op.Error
+		}
+		summarizeOpsMutex.RUnlock()
+
+		writeJSON(w, http.StatusOK, response)
 	}
 }
 
@@ -344,7 +431,8 @@ func main() {
 	mux.HandleFunc("/api/recordings", recordingsHandler(appLogger))
 	mux.HandleFunc("/api/logs", logsHandler(appLogger))
 	mux.HandleFunc("/api/transcribe", transcribeHandler(appLogger, yandexClient))
-	mux.HandleFunc("/api/summarize", summarizeHandler(appLogger, llmClient))
+	mux.HandleFunc("/api/summarize", summarizeStreamHandler(appLogger, llmClient))
+	mux.HandleFunc("/api/summarize-status", summarizeStatusHandler())
 
 	mux.Handle("/", http.FileServer(http.Dir("web")))
 

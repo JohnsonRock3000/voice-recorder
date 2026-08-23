@@ -31,6 +31,7 @@ const stopButton = document.getElementById("stopButton");
 const recordStatus = document.getElementById("recordStatus");
 const recordingNameInput = document.getElementById("recordingName");
 const themeToggle = document.getElementById("themeToggle");
+const processingToggle = document.getElementById("processingToggle");
 
 const dropZone = document.getElementById("dropZone");
 const pickFilesButton = document.getElementById("pickFilesButton");
@@ -69,6 +70,7 @@ const notesEditor = document.getElementById("notesEditor");
 const notesEditorActions = document.getElementById("notesEditorActions");
 const notesSaveButton = document.getElementById("notesSaveButton");
 const notesCancelEditButton = document.getElementById("notesCancelEditButton");
+const notesDownloadButton = document.getElementById("notesDownloadButton");
 
 const ACCEPTED_EXTENSIONS = [
   "mp3", "wav", "ogg", "oga", "opus", "m4a", "aac", "flac", "webm"
@@ -104,6 +106,7 @@ init();
 
 async function init() {
   initTheme();
+  bindProcessing();
   bindTabs();
   bindFilters();
   bindRecorder();
@@ -113,6 +116,12 @@ async function init() {
   bindTextEdit();
   bindSummary();
   bindNotesEdit();
+  bindNotesDownload();
+
+  setHidden(textEditor, true);
+  setHidden(textEditorActions, true);
+  setHidden(notesEditor, true);
+  setHidden(notesEditorActions, true);
 
   setControlsState("idle");
   updateTimer();
@@ -142,6 +151,23 @@ function applyTheme(theme) {
   if (themeToggle) {
     themeToggle.checked = theme === "light";
   }
+}
+
+function bindProcessing() {
+  if (!processingToggle) {
+    return;
+  }
+
+  const saved = localStorage.getItem("voice-recorder-processing");
+
+  processingToggle.checked = saved !== "off";
+
+  processingToggle.addEventListener("change", () => {
+    localStorage.setItem(
+      "voice-recorder-processing",
+      processingToggle.checked ? "on" : "off"
+    );
+  });
 }
 
 function bindFilters() {
@@ -218,6 +244,35 @@ function setNotesStatus(id, message) {
   if (selectedNotesId === id && summaryStatus) {
     summaryStatus.textContent = message;
   }
+}
+
+function showNotification(message) {
+  let container = document.getElementById("notifications");
+
+  if (!container) {
+    container = document.createElement("div");
+    container.id = "notifications";
+    container.className = "notifications";
+    document.body.appendChild(container);
+  }
+
+  const notification = document.createElement("div");
+  notification.className = "notification";
+  notification.textContent = message;
+
+  container.appendChild(notification);
+
+  setTimeout(() => {
+    notification.classList.add("show");
+  }, 10);
+
+  setTimeout(() => {
+    notification.classList.remove("show");
+
+    setTimeout(() => {
+      notification.remove();
+    }, 300);
+  }, 3000);
 }
 
 function bindTabs() {
@@ -397,6 +452,7 @@ async function startRecording() {
     updateTimer();
 
     recorder = new Recorder({
+      processing: processingToggle ? processingToggle.checked : true,
       onError: () => {
         setRecordStatus("Ошибка записи");
       }
@@ -404,7 +460,7 @@ async function startRecording() {
 
     await recorder.start();
 
-        await sendLog("info", "recorder_settings", recorder.getInfo());
+    await sendLog("info", "recorder_settings", recorder.getInfo());
 
     setControlsState("recording");
 
@@ -1202,7 +1258,12 @@ async function handleTranscribe() {
 
   if (transcribeButton) transcribeButton.disabled = true;
 
-  setTextStatus(recording.id, "Отправка аудио на сервер...");
+  const startTime = Date.now();
+
+  const waitTimer = setInterval(() => {
+    const elapsed = Math.floor((Date.now() - startTime) / 1000);
+    setTextStatus(recording.id, `Ожидание ответа от Yandex (${elapsed} сек)...`);
+  }, 1000);
 
   renderTextList();
   renderNotesList();
@@ -1214,22 +1275,26 @@ async function handleTranscribe() {
   try {
     const text = await transcribeBlob(recording.blob);
 
+    clearInterval(waitTimer);
+
     setTextStatus(recording.id, "Сохранение текста...");
 
     recording.text = text;
     recording.transcribedAt = Date.now();
 
     await storage.updateRecording(recording);
-
     await refreshRecordings();
 
-    setTextStatus(recording.id, "Текст сохранён");
+    setTextStatus(recording.id, "");
+    showNotification("Текст успешно распознан");
 
     await sendLog("info", "transcription_success", {
       id: recording.id,
       textLength: text.length
     });
   } catch (error) {
+    clearInterval(waitTimer);
+
     console.error(error);
 
     let message = error.message || "Ошибка распознавания текста";
@@ -1358,6 +1423,9 @@ function bindTextEdit() {
     }
 
     textEditor.value = recording.text || "";
+    textEditor.dataset.originalValue = recording.text || "";
+
+    if (textSaveButton) textSaveButton.disabled = true;
 
     setHidden(textOutput, true);
     setHidden(textEditButton, true);
@@ -1366,6 +1434,15 @@ function bindTextEdit() {
     setHidden(textEditorActions, false);
 
     textEditor.focus();
+  });
+
+  on(textEditor, "input", () => {
+    if (!textSaveButton) {
+      return;
+    }
+
+    textSaveButton.disabled =
+      textEditor.value === textEditor.dataset.originalValue;
   });
 
   on(textCancelEditButton, "click", () => {
@@ -1390,7 +1467,7 @@ function bindTextEdit() {
 
       await refreshRecordings();
 
-      setTextStatus(recording.id, "Текст обновлён");
+      showNotification("Текст сохранён");
     } catch (error) {
       console.error(error);
 
@@ -1446,11 +1523,6 @@ async function handleSummary() {
       setTextStatus(recording.id, "Текст распознан");
     }
 
-    setNotesStatus(
-      recording.id,
-      "Нейросеть обрабатывает текст (это может занять несколько минут)..."
-    );
-
     const detail = summaryDetailSelect
       ? summaryDetailSelect.value
       : "detailed";
@@ -1460,7 +1532,11 @@ async function handleSummary() {
       detail
     });
 
-    const result = await summarizeText(recording.text, detail);
+    const result = await summarizeText(recording.text, detail, (progress) => {
+      if (progress.stage) {
+        setNotesStatus(recording.id, `${progress.stage} (${progress.progress}%)`);
+      }
+    });
 
     if (result.cleaned) {
       recording.text = result.cleaned;
@@ -1470,11 +1546,11 @@ async function handleSummary() {
     recording.summarizedAt = Date.now();
 
     await storage.updateRecording(recording);
-
     await refreshRecordings();
 
-    setNotesStatus(recording.id, "Конспект готов, текст очищен");
-    setTextStatus(recording.id, "Текст очищен нейросетью");
+    setNotesStatus(recording.id, "");
+    setTextStatus(recording.id, "");
+    showNotification("Конспект успешно создан");
 
     await sendLog("info", "summary_created", {
       id: recording.id
@@ -1515,14 +1591,27 @@ function bindNotesEdit() {
     }
 
     notesEditor.value = recording.summary || "";
+    notesEditor.dataset.originalValue = recording.summary || "";
+
+    if (notesSaveButton) notesSaveButton.disabled = true;
 
     setHidden(notesOutput, true);
     setHidden(notesEditButton, true);
     setHidden(summaryButton, true);
+    setHidden(notesDownloadButton, true);
     setHidden(notesEditor, false);
     setHidden(notesEditorActions, false);
 
     notesEditor.focus();
+  });
+
+  on(notesEditor, "input", () => {
+    if (!notesSaveButton) {
+      return;
+    }
+
+    notesSaveButton.disabled =
+      notesEditor.value === notesEditor.dataset.originalValue;
   });
 
   on(notesCancelEditButton, "click", () => {
@@ -1547,7 +1636,7 @@ function bindNotesEdit() {
 
       await refreshRecordings();
 
-      setNotesStatus(recording.id, "Конспект обновлён");
+      showNotification("Конспект сохранён");
     } catch (error) {
       console.error(error);
 
@@ -1641,6 +1730,7 @@ function renderNotesDetail() {
   }
 
   setHidden(notesEditButton, !recording.summary);
+  setHidden(notesDownloadButton, !recording.summary);
 }
 
 function escapeHtml(value) {
@@ -1708,4 +1798,104 @@ function renderMarkdown(markdown) {
   closeList();
 
   return html;
+}
+
+function bindNotesDownload() {
+  on(notesDownloadButton, "click", handleNotesDownload);
+}
+
+function markdownToPlain(markdown) {
+  return (markdown || "")
+    .replace(/^#{1,3}\s+/gm, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1");
+}
+
+function handleNotesDownload() {
+  const recording = findRecording(selectedNotesId);
+
+  if (!recording || !recording.summary) {
+    return;
+  }
+
+  const title = recording.title || fallbackTitle(recording.createdAt);
+  const baseName = (sanitizeFileName(title) || "recording") + " (конспект)";
+  const plain = markdownToPlain(recording.summary);
+
+  if (window.pdfMake && typeof window.pdfMake.createPdf === "function") {
+    try {
+      const docDefinition = {
+        pageSize: "A4",
+        pageMargins: [40, 40, 40, 40],
+        content: [
+          { text: title, style: "header" },
+          {
+            text: `Дата: ${formatDateTime(recording.createdAt)} • Длительность: ${formatDuration(recording.duration)}`,
+            style: "meta"
+          },
+          { text: plain, style: "body" }
+        ],
+        styles: {
+          header: {
+            fontSize: 16,
+            bold: true,
+            margin: [0, 0, 0, 8]
+          },
+          meta: {
+            fontSize: 10,
+            color: "#666666",
+            margin: [0, 0, 0, 16]
+          },
+          body: {
+            fontSize: 12,
+            lineHeight: 1.4
+          }
+        }
+      };
+
+      window.pdfMake.createPdf(docDefinition).download(baseName + ".pdf");
+
+      showNotification("Конспект скачан");
+
+      sendLog("info", "summary_downloaded", {
+        id: recording.id,
+        format: "pdf"
+      });
+
+      return;
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  const content =
+    `${title}\n` +
+    `Дата: ${formatDateTime(recording.createdAt)}\n` +
+    `Длительность: ${formatDuration(recording.duration)}\n\n` +
+    `${plain}\n`;
+
+  const blob = new Blob([content], {
+    type: "text/plain;charset=utf-8"
+  });
+
+  const url = URL.createObjectURL(blob);
+
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = baseName + ".txt";
+
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
+
+  showNotification("Конспект скачан (.txt)");
+
+  sendLog("warn", "summary_downloaded", {
+    id: recording.id,
+    format: "txt"
+  });
 }

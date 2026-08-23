@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Кошелёк</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script>
+    if (localStorage.getItem("voice-recorder-theme") === "light") {
+      document.documentElement.setAttribute("data-theme", "light");
+    }
+  </script>
+</head>
+<body>
+  <div class="app-menu">
+    <details class="app-menu-details">
+      <summary class="app-menu-button">Меню</summary>
+      <nav class="app-menu-list">
+        <a class="app-menu-item" href="/">Диктофон</a>
+        <a class="app-menu-item" href="/notes.html">Заметки</a>
+        <a class="app-menu-item active" href="/wallet.html">Кошелёк</a>
+      </nav>
+    </details>
+  </div>
+
+  <div class="app">
+    <aside class="sidebar card">
+      <div class="brand">Кошелёк</div>
+    </aside>
+
+    <main class="content">
+      <section class="card">
+        <h2 class="section-title">Кошелёк</h2>
+        <p class="empty">Раздел в разработке</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
