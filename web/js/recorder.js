@@ -1,7 +1,8 @@
 export class Recorder {
-  constructor({ onStateChange, onError } = {}) {
+  constructor({ onStateChange, onError, processing = true } = {}) {
     this.onStateChange = onStateChange;
     this.onError = onError;
+    this.processing = processing;
 
     this.mediaRecorder = null;
     this.stream = null;
@@ -24,7 +25,7 @@ export class Recorder {
         : null,
       mimeType: this.mimeType || "default",
       audioBitsPerSecond: 192000,
-      processing: this.recordDestination ? "filters+limiter" : "none"
+      processing: this.recordDestination ? "filters+limiter" : "off"
     };
   }
 
@@ -52,12 +53,10 @@ export class Recorder {
       audio: {
         echoCancellation: true,
         noiseSuppression: true,
-        autoGainControl: true,
-        channelCount: 1
+        autoGainControl: true
       }
     });
 
-    // Пункт 1: узнаём нативную частоту микрофона
     const track = this.stream.getAudioTracks()[0];
     const trackSettings = track ? track.getSettings() : {};
     this.nativeSampleRate = trackSettings.sampleRate || 48000;
@@ -66,8 +65,7 @@ export class Recorder {
       window.AudioContext ||
       window.webkitAudioContext;
 
-    if (AudioContextClass) {
-      // Пункт 1: контекст на нативной частоте микрофона — без ресемплинга
+    if (this.processing && AudioContextClass) {
       try {
         this.audioContext = new AudioContextClass({
           sampleRate: this.nativeSampleRate
@@ -93,7 +91,6 @@ export class Recorder {
       lowpass.type = "lowpass";
       lowpass.frequency.value = 12000;
 
-      // Пункт 5: лимитер против клиппинга
       const limiter = this.audioContext.createDynamicsCompressor();
       limiter.threshold.value = -6;
       limiter.knee.value = 0;
@@ -112,7 +109,6 @@ export class Recorder {
 
     this.mimeType = this.selectMimeType();
 
-    // Пункт 2: высокий битрейт
     const options = {
       audioBitsPerSecond: 192000
     };

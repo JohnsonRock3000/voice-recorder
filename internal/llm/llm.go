@@ -216,19 +216,36 @@ func splitChunks(text string, limit int) []string {
 	return chunks
 }
 
-func (c *Client) Summarize(ctx context.Context, text string, detail string) (string, string, error) {
+func (c *Client) Summarize(
+	ctx context.Context,
+	text string,
+	detail string,
+	onProgress func(stage string, progress int),
+) (string, string, error) {
 	if c.apiKey == "" || c.folderID == "" {
 		return "", "", errors.New(
 			"YandexGPT не настроен: проверь YANDEX_API_KEY и YANDEX_FOLDER_ID в .env",
 		)
 	}
 
+	report := func(stage string, progress int) {
+		if onProgress != nil {
+			onProgress(stage, progress)
+		}
+	}
+
 	chunks := splitChunks(text, chunkLimit)
+	totalSteps := len(chunks)*2 + 1
 
 	cleanedParts := make([]string, 0, len(chunks))
 	notesParts := make([]string, 0, len(chunks))
 
 	for i, chunk := range chunks {
+		report(
+			fmt.Sprintf("Очистка текста: часть %d/%d", i+1, len(chunks)),
+			(i*100)/totalSteps,
+		)
+
 		cleaned, err := c.complete(ctx, systemClean, chunk, 0.2, "4000")
 		if err != nil {
 			return "", "", fmt.Errorf(
@@ -246,6 +263,13 @@ func (c *Client) Summarize(ctx context.Context, text string, detail string) (str
 		}
 
 		cleanedParts = append(cleanedParts, cleaned)
+	}
+
+	for i, chunk := range chunks {
+		report(
+			fmt.Sprintf("Создание конспекта: часть %d/%d", i+1, len(chunks)),
+			((len(chunks)+i)*100)/totalSteps,
+		)
 
 		notes, err := c.complete(ctx, summarizeSystem(detail), chunk, 0.3, "4000")
 		if err != nil {
@@ -267,10 +291,17 @@ func (c *Client) Summarize(ctx context.Context, text string, detail string) (str
 
 	cleanedText := strings.Join(cleanedParts, "\n\n")
 
+	mergeStep := 0
 	for len(notesParts) > 1 {
 		var next []string
 
 		for i := 0; i < len(notesParts); i += 2 {
+			mergeStep++
+			report(
+				"Объединение конспекта",
+				((len(chunks)*2+mergeStep)*100)/totalSteps,
+			)
+
 			if i+1 < len(notesParts) {
 				merged, err := c.complete(
 					ctx,
