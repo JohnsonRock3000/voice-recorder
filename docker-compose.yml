@@ -1,0 +1,21 @@
+services:
+  voice-recorder:
+    build:
+      context: .
+      dockerfile: ./Dockerfile
+    container_name: voice-recorder
+    environment:
+      - PORT=${PORT:-8080}
+      - HOST=0.0.0.0
+      - YANDEX_API_KEY=${YANDEX_API_KEY}
+      - YANDEX_FOLDER_ID=${YANDEX_FOLDER_ID}
+      - YANDEX_LLM_MODEL=${YANDEX_LLM_MODEL:-yandexgpt}
+      - TRANSCRIBE_LANGUAGE=${TRANSCRIBE_LANGUAGE:-ru-RU}
+      - YANDEX_BUCKET_NAME=${YANDEX_BUCKET_NAME}
+      - YANDEX_ACCESS_KEY=${YANDEX_ACCESS_KEY}
+      - YANDEX_SECRET_KEY=${YANDEX_SECRET_KEY}
+    volumes:
+      - ./logs:/app/logs
+    ports:
+      - "${PORT:-8080}:${PORT:-8080}"
+    restart: always
