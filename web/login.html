@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Вход</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script>
+    if (localStorage.getItem("voice-recorder-theme") === "light") {
+      document.documentElement.setAttribute("data-theme", "light");
+    }
+  </script>
+</head>
+<body>
+  <div class="login-container">
+    <div class="card login-card">
+      <h1 class="login-title">Диктофон</h1>
+      
+      <div id="loginForm">
+        <h2 class="section-title">Вход</h2>
+        
+        <div class="modal-field">
+          <label class="name-label" for="loginUsername">Имя пользователя</label>
+          <input id="loginUsername" class="name-input" type="text" autocomplete="username" />
+        </div>
+        
+        <div class="modal-field">
+          <label class="name-label" for="loginPassword">Пароль</label>
+          <input id="loginPassword" class="name-input" type="password" autocomplete="current-password" />
+        </div>
+        
+        <div id="loginError" class="field-error"></div>
+        
+        <div class="detail-actions">
+          <button id="loginButton" class="btn btn-record" type="button">Войти</button>
+        </div>
+        
+        <p class="login-switch">
+          Нет аккаунта? <a href="#" id="showRegister">Зарегистрироваться</a>
+        </p>
+      </div>
+      
+      <div id="registerForm" hidden>
+        <h2 class="section-title">Регистрация</h2>
+        
+        <div class="modal-field">
+          <label class="name-label" for="registerUsername">Имя пользователя (3-100 символов)</label>
+          <input id="registerUsername" class="name-input" type="text" autocomplete="username" />
+        </div>
+        
+        <div class="modal-field">
+          <label class="name-label" for="registerPassword">Пароль (минимум 6 символов)</label>
+          <input id="registerPassword" class="name-input" type="password" autocomplete="new-password" />
+        </div>
+        
+        <div class="modal-field">
+          <label class="name-label" for="registerPasswordConfirm">Подтвердите пароль</label>
+          <input id="registerPasswordConfirm" class="name-input" type="password" autocomplete="new-password" />
+        </div>
+        
+        <div id="registerError" class="field-error"></div>
+        
+        <div class="detail-actions">
+          <button id="registerButton" class="btn btn-record" type="button">Зарегистрироваться</button>
+        </div>
+        
+        <p class="login-switch">
+          Уже есть аккаунт? <a href="#" id="showLogin">Войти</a>
+        </p>
+      </div>
+    </div>
+  </div>
+  
+  <script type="module" src="js/login.js"></script>
+</body>
+</html>

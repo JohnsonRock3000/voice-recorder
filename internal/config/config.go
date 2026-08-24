@@ -3,7 +3,9 @@ package config
 import (
 	"bufio"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -16,10 +18,20 @@ type Config struct {
 	YandexSecretKey  string
 	LLMModel         string
 	Host             string
+
+	PostgresHost     string
+	PostgresUser     string
+	PostgresPassword string
+	PostgresDB       string
+	JWTSecret        string
+	JWTTTL           time.Duration
+	DataDir          string
 }
 
 func Load() Config {
 	loadDotEnv(".env")
+
+	jwtTTLHours, _ := strconv.Atoi(getEnv("JWT_TTL_HOURS", "168")) // 7 дней
 
 	return Config{
 		Port:             getEnv("PORT", "8080"),
@@ -31,6 +43,14 @@ func Load() Config {
 		YandexSecretKey:  os.Getenv("YANDEX_SECRET_KEY"),
 		LLMModel:         getEnv("YANDEX_LLM_MODEL", "yandexgpt"),
 		Host:             getEnv("HOST", "127.0.0.1"),
+
+		PostgresHost:     getEnv("POSTGRES_HOST", "localhost"),
+		PostgresUser:     os.Getenv("POSTGRES_USER"),
+		PostgresPassword: os.Getenv("POSTGRES_PASSWORD"),
+		PostgresDB:       os.Getenv("POSTGRES_DB"),
+		JWTSecret:        getEnv("JWT_SECRET", "change_me_in_production_12345"),
+		JWTTTL:           time.Duration(jwtTTLHours) * time.Hour,
+		DataDir:          getEnv("DATA_DIR", "data"),
 	}
 }
 

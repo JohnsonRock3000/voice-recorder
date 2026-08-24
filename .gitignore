@@ -1,2 +1,5 @@
 .env
 logs/
+.env
+data/
+bin/

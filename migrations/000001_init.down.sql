@@ -1,0 +1,5 @@
+DROP TABLE IF EXISTS wallet_transactions;
+DROP TABLE IF EXISTS wallet_accounts;
+DROP TABLE IF EXISTS notes;
+DROP TABLE IF EXISTS recordings;
+DROP TABLE IF EXISTS users;

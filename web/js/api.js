@@ -1,10 +1,32 @@
+import { getToken, logout } from "./auth.js";
+
+export function authHeaders(contentType) {
+    const headers = {};
+
+  if (contentType) {
+    headers["Content-Type"] = contentType;
+  }
+
+  const token = getToken();
+
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+
+  return headers;
+}
+
+function kickOutIfUnauthorized(response) {
+  if (response.status === 401) {
+    logout();
+  }
+}
+
 export async function sendLog(level, message, context = {}) {
   try {
     await fetch("/api/logs", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
+      headers: authHeaders("application/json"),
       body: JSON.stringify({
         level,
         message,
@@ -24,8 +46,11 @@ export async function transcribeBlob(blob) {
 
   const response = await fetch("/api/transcribe", {
     method: "POST",
+    headers: authHeaders(),
     body: formData
   });
+
+  kickOutIfUnauthorized(response);
 
   const data = await response.json().catch(() => ({}));
 
@@ -40,55 +65,29 @@ export async function transcribeBlob(blob) {
   return data.text;
 }
 
-export async function summarizeText(text, detail, onProgress) {
-  const startResponse = await fetch("/api/summarize", {
+export async function summarizeText(text, detail) {
+  const response = await fetch("/api/summarize", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
+    headers: authHeaders("application/json"),
     body: JSON.stringify({
       text,
       detail
     })
   });
 
-  const startData = await startResponse.json().catch(() => ({}));
+  kickOutIfUnauthorized(response);
 
-  if (!startResponse.ok) {
-    throw new Error(startData.error || `Ошибка сервера: ${startResponse.status}`);
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.error || `Ошибка сервера: ${response.status}`);
   }
 
-  if (!startData.operationId) {
-    throw new Error("Сервер не вернул operationId");
+  if (!data.summary) {
+    throw new Error("Сервер вернул пустой конспект");
   }
 
-  const operationId = startData.operationId;
-
-  while (true) {
-    await new Promise(resolve => setTimeout(resolve, 500));
-
-    const statusResponse = await fetch(`/api/summarize-status?id=${operationId}`);
-    const statusData = await statusResponse.json().catch(() => ({}));
-
-    if (!statusResponse.ok) {
-      throw new Error(statusData.error || `Ошибка сервера: ${statusResponse.status}`);
-    }
-
-    if (onProgress) {
-      onProgress(statusData);
-    }
-
-    if (statusData.status === "done") {
-      if (!statusData.result || !statusData.result.summary) {
-        throw new Error("Сервер вернул пустой конспект");
-      }
-      return statusData.result;
-    }
-
-    if (statusData.status === "error") {
-      throw new Error(statusData.error || "Ошибка создания конспекта");
-    }
-  }
+  return data;
 }
 
 async function blobToWav16kMono(blob) {

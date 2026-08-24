@@ -1,6 +1,7 @@
 import { Recorder } from "./recorder.js";
 import * as storage from "./storage.js";
 import { sendLog, transcribeBlob, summarizeText } from "./api.js";
+import { requireAuth, bindLogout } from "./auth.js";
 
 function on(element, event, handler) {
   if (element) {
@@ -102,8 +103,11 @@ let currentAudio = null;
 let currentUrl = null;
 let currentPlayButton = null;
 
-init();
+bindLogout();
 
+if (requireAuth()) {
+  init();
+}
 async function init() {
   initTheme();
   bindProcessing();
@@ -300,13 +304,11 @@ function activateTab(tabName) {
 
 async function refreshRecordings() {
   try {
-    recordings = await storage.getRecordings();
+    recordings = await storage.loadRecordings();
     renderAll();
   } catch (error) {
     console.error(error);
-
     setRecordStatus("Не удалось загрузить записи");
-
     await sendLog("error", "load_recordings_error", {
       error: String(error)
     });
@@ -558,7 +560,7 @@ async function stopRecording() {
     };
 
     try {
-      await storage.saveRecording(recording);
+      await storage.saveRecording(recording, blob);
 
       setRecordStatus("Запись сохранена");
 
@@ -571,28 +573,26 @@ async function stopRecording() {
       await refreshRecordings();
     } catch (error) {
       console.error(error);
-
       setRecordStatus("Не удалось сохранить запись");
-
       await sendLog("error", "recording_save_error", {
         id,
         error: String(error)
       });
     }
   } else {
-    setRecordStatus("Запись не была сохранена");
+  setRecordStatus("Запись не была сохранена");
 
-    await sendLog("warn", "recording_empty");
-  }
+  await sendLog("warn", "recording_empty");
+}
 
-  if (recordingNameInput) {
-    recordingNameInput.value = "";
-  }
+if (recordingNameInput) {
+  recordingNameInput.value = "";
+}
 
-  elapsedSeconds = 0;
-  updateTimer();
+elapsedSeconds = 0;
+updateTimer();
 
-  setControlsState("idle");
+setControlsState("idle");
 }
 
 function bindUpload() {
@@ -823,7 +823,7 @@ async function processUpload(item) {
       source: "uploaded"
     };
 
-    await storage.saveRecording(recording);
+    await storage.saveRecording(recording, recording.blob);
 
     item.bar.style.width = "100%";
     item.state = "done";
@@ -979,7 +979,11 @@ function startRename(item, titleEl) {
     item.title = newTitle;
 
     try {
-      await storage.updateRecording(item);
+      await storage.updateRecording(item.id, {
+        title: item.title,
+        text: item.text || "",
+        summary: item.summary || ""
+      });
 
       await sendLog("info", "recording_renamed", {
         id: item.id,
@@ -1015,9 +1019,10 @@ function startRename(item, titleEl) {
 }
 
 async function togglePlay(item, button) {
-  if (!item.blob) {
+    if (!item.blob && !item.hasAudio) {
     setRecordStatus("Нет аудио для воспроизведения");
     return;
+
   }
 
   if (currentAudio && currentPlayButton === button) {
@@ -1036,8 +1041,17 @@ async function togglePlay(item, button) {
 
   cleanupCurrentAudio();
 
-  try {
-    currentUrl = URL.createObjectURL(item.blob);
+    try {
+    let blob = item.blob;
+
+    if (!blob && item.hasAudio) {
+      setRecordStatus("Загрузка аудио...");
+      blob = await storage.getAudioBlob(item.id);
+      item.blob = blob;
+      setRecordStatus("");
+    }
+
+    currentUrl = URL.createObjectURL(blob);
     currentAudio = new Audio(currentUrl);
     currentPlayButton = button;
 
@@ -1052,22 +1066,17 @@ async function togglePlay(item, button) {
 
     currentAudio.onerror = () => {
       cleanupCurrentAudio();
-
       button.textContent = "▶";
       button.title = "Воспроизвести";
-
       setRecordStatus("Не удалось воспроизвести запись");
     };
 
     await currentAudio.play();
   } catch (error) {
     console.error(error);
-
     cleanupCurrentAudio();
-
     button.textContent = "▶";
     button.title = "Воспроизвести";
-
     setRecordStatus("Не удалось воспроизвести запись");
   }
 }
@@ -1238,7 +1247,8 @@ function bindTranscribe() {
 }
 
 async function handleTranscribe() {
-  if (isTranscribing || isSummarizing) {
+   if (!recording.blob && !recording.hasAudio) {
+    setTextStatus(recording.id, "Нет аудио для распознавания");
     return;
   }
 
@@ -1272,17 +1282,33 @@ async function handleTranscribe() {
     id: recording.id
   });
 
-  try {
-    const text = await transcribeBlob(recording.blob);
+    try {
+    let blob;
 
-    clearInterval(waitTimer);
+    if (recording.blob) {
+      blob = recording.blob;
+    } else if (recording.hasAudio) {
+      setTextStatus(recording.id, "Загрузка аудио с сервера...");
+      blob = await storage.getAudioBlob(recording.id);
+    }
 
-    setTextStatus(recording.id, "Сохранение текста...");
+    if (!blob) {
+      setTextStatus(recording.id, "Нет аудио для распознавания");
+      return;
+    }
+
+    const text = await transcribeBlob(blob);
 
     recording.text = text;
     recording.transcribedAt = Date.now();
 
-    await storage.updateRecording(recording);
+    await storage.updateRecording(recording.id, {
+      title: recording.title,
+      text: recording.text,
+      summary: recording.summary || "",
+      transcribedAt: recording.transcribedAt
+    });
+
     await refreshRecordings();
 
     setTextStatus(recording.id, "");
@@ -1459,8 +1485,11 @@ function bindTextEdit() {
     recording.text = textEditor.value.trim();
 
     try {
-      await storage.updateRecording(recording);
-
+      await storage.updateRecording(recording.id, {
+        title: recording.title,
+        text: recording.text,
+        summary: recording.summary || ""
+      });
       await sendLog("info", "text_edited", {
         id: recording.id
       });
@@ -1481,7 +1510,8 @@ function bindSummary() {
 }
 
 async function handleSummary() {
-  if (isSummarizing || isTranscribing) {
+ if (!recording.blob && !recording.hasAudio) {
+    setNotesStatus(recording.id, "Нет аудио для распознавания");
     return;
   }
 
@@ -1513,12 +1543,30 @@ async function handleSummary() {
         source: "notes"
       });
 
-      const text = await transcribeBlob(recording.blob);
+      let blob;
+
+      if (recording.blob) {
+        blob = recording.blob;
+      } else if (recording.hasAudio) {
+        setNotesStatus(recording.id, "Загрузка аудио с сервера...");
+        blob = await storage.getAudioBlob(recording.id);
+      }
+
+      if (!blob) {
+        setNotesStatus(recording.id, "Нет аудио для распознавания");
+        return;
+      }
+
+      const text = await transcribeBlob(blob);
 
       recording.text = text;
       recording.transcribedAt = Date.now();
 
-      await storage.updateRecording(recording);
+ await storage.updateRecording(recording.id, {
+        title: recording.title,
+        text: recording.text,
+        summary: recording.summary || ""
+      });
 
       setTextStatus(recording.id, "Текст распознан");
     }
@@ -1545,7 +1593,12 @@ async function handleSummary() {
     recording.summary = result.summary || "";
     recording.summarizedAt = Date.now();
 
-    await storage.updateRecording(recording);
+    await storage.updateRecording(recording.id, {
+      title: recording.title,
+      text: recording.text,
+      summary: recording.summary,
+      summarizedAt: recording.summarizedAt
+    });
     await refreshRecordings();
 
     setNotesStatus(recording.id, "");
@@ -1628,8 +1681,11 @@ function bindNotesEdit() {
     recording.summary = notesEditor.value.trim();
 
     try {
-      await storage.updateRecording(recording);
-
+      await storage.updateRecording(recording.id, {
+        title: recording.title,
+        text: recording.text || "",
+        summary: recording.summary
+      });
       await sendLog("info", "summary_edited", {
         id: recording.id
       });

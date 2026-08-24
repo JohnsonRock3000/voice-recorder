@@ -1,109 +1,131 @@
-const DB_NAME = "voice-recorder";
-const DB_VERSION = 2;
-const STORE_NAME = "recordings";
+import { authHeaders } from "./api.js";
 
-function openDatabase() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+const API_BASE = "/api/recordings";
 
-    request.onupgradeneeded = () => {
-      const db = request.result;
+let recordingsCache = [];
 
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, {
-          keyPath: "id"
-        });
-      }
-    };
+export async function loadRecordings() {
+  try {
+    const response = await fetch(API_BASE, {
+      headers: authHeaders()
+    });
 
-    request.onsuccess = () => {
-      resolve(request.result);
-    };
+    if (!response.ok) {
+      throw new Error(`Failed to load recordings: ${response.status}`);
+    }
 
-    request.onerror = () => {
-      reject(request.error);
-    };
-  });
+    recordingsCache = await response.json();
+    return recordingsCache;
+  } catch (error) {
+    console.error("loadRecordings error", error);
+    return [];
+  }
 }
 
-async function getDB() {
-  return openDatabase();
+export async function saveRecording(recording, audioBlob) {
+  const formData = new FormData();
+
+  formData.append("id", recording.id);
+  formData.append("title", recording.title || "");
+  formData.append("duration", String(recording.duration || 0));
+  formData.append("mimeType", recording.mimeType || "audio/webm");
+  formData.append("text", recording.text || "");
+  formData.append("summary", recording.summary || "");
+  formData.append("source", recording.source || "recorded");
+  formData.append("createdAt", String(recording.createdAt || Date.now()));
+
+  if (recording.transcribedAt) {
+    formData.append("transcribedAt", String(recording.transcribedAt));
+  }
+
+  if (recording.summarizedAt) {
+    formData.append("summarizedAt", String(recording.summarizedAt));
+  }
+
+  if (audioBlob) {
+    formData.append("audio", audioBlob, `recording.${recording.mimeType?.split("/")[1] || "webm"}`);
+  }
+
+  try {
+    const response = await fetch(API_BASE, {
+      method: "POST",
+      headers: authHeaders(),
+      body: formData
+    });
+
+    if (!response.ok) {
+      throw new Error(`Failed to save recording: ${response.status}`);
+    }
+
+    const saved = await response.json();
+    recordingsCache.unshift(saved);
+    return saved;
+  } catch (error) {
+    console.error("saveRecording error", error);
+    throw error;
+  }
 }
 
-export async function saveRecording(recording) {
-  const db = await getDB();
+export async function updateRecording(id, updates) {
+  try {
+    const response = await fetch(`${API_BASE}/${id}`, {
+      method: "PUT",
+      headers: authHeaders("application/json"),
+      body: JSON.stringify(updates)
+    });
 
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, "readwrite");
+    if (!response.ok) {
+      throw new Error(`Failed to update recording: ${response.status}`);
+    }
 
-    transaction.objectStore(STORE_NAME).put(recording);
+    const index = recordingsCache.findIndex((r) => r.id === id);
 
-    transaction.oncomplete = () => {
-      resolve();
-    };
+    if (index !== -1) {
+      Object.assign(recordingsCache[index], updates);
+    }
 
-    transaction.onerror = () => {
-      reject(transaction.error);
-    };
-  });
-}
-
-export async function updateRecording(recording) {
-  return saveRecording(recording);
-}
-
-export async function getRecordings() {
-  const db = await getDB();
-
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, "readonly");
-    const request = transaction.objectStore(STORE_NAME).getAll();
-
-    request.onsuccess = () => {
-      const items = request.result || [];
-
-      items.sort((a, b) => b.createdAt - a.createdAt);
-
-      resolve(items);
-    };
-
-    request.onerror = () => {
-      reject(request.error);
-    };
-  });
-}
-
-export async function getRecording(id) {
-  const db = await getDB();
-
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, "readonly");
-    const request = transaction.objectStore(STORE_NAME).get(id);
-
-    request.onsuccess = () => {
-      resolve(request.result || null);
-    };
-
-    request.onerror = () => {
-      reject(request.error);
-    };
-  });
+    return recordingsCache[index];
+  } catch (error) {
+    console.error("updateRecording error", error);
+    throw error;
+  }
 }
 
 export async function deleteRecording(id) {
-  const db = await getDB();
+  try {
+    const response = await fetch(`${API_BASE}/${id}`, {
+      method: "DELETE",
+      headers: authHeaders()
+    });
 
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, "readwrite");
+    if (!response.ok) {
+      throw new Error(`Failed to delete recording: ${response.status}`);
+    }
 
-    transaction.objectStore(STORE_NAME).delete(id);
+    recordingsCache = recordingsCache.filter((r) => r.id !== id);
+  } catch (error) {
+    console.error("deleteRecording error", error);
+    throw error;
+  }
+}
 
-    transaction.oncomplete = () => {
-      resolve();
-    };
+export async function getAudioBlob(id) {
+  try {
+    const response = await fetch(`${API_BASE}/${id}/audio`, {
+      headers: authHeaders()
+    });
 
-    transaction.onerror = () => {
-      reject(transaction.error);
-    };
-  });
+    if (!response.ok) {
+      throw new Error(`Failed to load audio: ${response.status}`);
+    }
+
+    return await response.blob();
+  } catch (error) {
+    console.error("getAudioBlob error", error);
+    throw error;
+  }
+}
+
+export async function initStorage() {
+  return true;
 }

@@ -1452,3 +1452,37 @@ body {
   border-color: var(--card-border);
   color: var(--text);
 }
+
+.login-container {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.login-card {
+  max-width: 400px;
+  width: 100%;
+}
+
+.login-title {
+  text-align: center;
+  font-size: 28px;
+  margin-bottom: 24px;
+}
+
+.login-switch {
+  text-align: center;
+  margin-top: 16px;
+  color: var(--muted);
+}
+
+.login-switch a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.login-switch a:hover {
+  text-decoration: underline;
+}

@@ -1,5 +1,7 @@
 import * as ws from "./wallet-storage.js";
 import { sendLog } from "./api.js";
+import { requireAuth, bindLogout } from "./auth.js";
+
 
 const COLORS = [
   "#f43f5e", "#f97316", "#eab308", "#22c55e",
@@ -88,9 +90,13 @@ let deleteAccountArmed = false;
 let deleteTxArmed = false;
 let detailTxId = null;
 
-init();
+bindLogout();
 
-function init() {
+if (requireAuth()) {
+  init();
+}
+async function init() {
+  await ws.initWallet();
   bindTxModal();
   bindAccountModal();
   bindTxDetail();
@@ -275,7 +281,7 @@ function renderSummary() {
 }
 
 function renderAnalytics() {
-const breakdown = ws.categoryBreakdown(viewYear, viewMonth, selectedAccountId);
+  const breakdown = ws.categoryBreakdown(viewYear, viewMonth, selectedAccountId);
   const total = ws.monthStats(viewYear, viewMonth, selectedAccountId).expense;
 
   if (!donutWrap || !topCategories) return;
@@ -493,14 +499,14 @@ function bindTxDetail() {
     openTxModal(ws.getTransaction(id));
   });
 
-  on(txDetailDeleteButton, "click", () => {
+  on(txDetailDeleteButton, "click", async () => {
     if (!deleteTxArmed) {
       deleteTxArmed = true;
       txDetailDeleteButton.textContent = "Точно удалить?";
       return;
     }
 
-    ws.deleteTransaction(detailTxId);
+    await ws.deleteTransaction(detailTxId);
     txDetailOverlay.hidden = true;
 
     showNotification("Операция удалена");
@@ -708,8 +714,8 @@ function bindAccountModal() {
 
   on(accountSaveButton, "click", saveAccount);
 
-  on(accountDeleteButton, "click", () => {
-    if (!editingAccountId) return;
+  on(accountDeleteButton, "click", async () => {
+        if (!editingAccountId) return;
 
     if (!deleteAccountArmed) {
       deleteAccountArmed = true;

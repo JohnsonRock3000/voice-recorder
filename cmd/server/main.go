@@ -11,9 +11,15 @@ import (
 	"sync"
 	"time"
 
+	"voice-recorder/internal/auth"
 	"voice-recorder/internal/config"
+	"voice-recorder/internal/db"
 	"voice-recorder/internal/llm"
 	"voice-recorder/internal/logger"
+	"voice-recorder/internal/note"
+	"voice-recorder/internal/recording"
+	"voice-recorder/internal/user"
+	"voice-recorder/internal/wallet"
 	"voice-recorder/internal/yandex"
 )
 
@@ -76,37 +82,6 @@ func healthHandler(appLogger *logger.Logger) http.HandlerFunc {
 			"status":  "ok",
 			"service": "voice-recorder",
 		})
-	}
-}
-
-func recordingsHandler(appLogger *logger.Logger) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			appLogger.Debug("recordings_list_requested", map[string]any{
-				"source": "backend_stub",
-			})
-
-			writeJSON(w, http.StatusOK, []struct{}{})
-
-		case http.MethodPost:
-			appLogger.Warn("recordings_post_not_implemented", map[string]any{
-				"path": r.URL.Path,
-			})
-
-			writeJSON(w, http.StatusNotImplemented, map[string]string{
-				"error": "record storage on backend is not implemented yet",
-			})
-
-		default:
-			appLogger.Warn("recordings_method_not_allowed", map[string]any{
-				"method": r.Method,
-			})
-
-			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{
-				"error": "method not allowed",
-			})
-		}
 	}
 }
 
@@ -412,6 +387,43 @@ func main() {
 	}
 	defer appLogger.Close()
 
+	// Подключение к БД
+	connString := fmt.Sprintf(
+		"postgres://%s:%s@%s:5432/%s?sslmode=disable",
+		cfg.PostgresUser,
+		cfg.PostgresPassword,
+		cfg.PostgresHost,
+		cfg.PostgresDB,
+	)
+
+	database, err := db.New(context.Background(), connString)
+	if err != nil {
+		appLogger.Error("db_connection_error", map[string]any{
+			"error": err.Error(),
+		})
+		return
+	}
+	defer database.Close()
+
+	appLogger.Info("db_connected", map[string]any{
+		"host": cfg.PostgresHost,
+	})
+
+	// Инициализация auth
+	authService := auth.New(cfg.JWTSecret, cfg.JWTTTL)
+	userRepo := user.NewRepository(database.Pool())
+	authH := newAuthHandler(authService, userRepo, appLogger)
+	authMiddleware := auth.Middleware(authService, appLogger)
+
+	recRepo := recording.NewRepository(database.Pool())
+	recH := newRecordingsHandler(recRepo, appLogger, cfg.DataDir)
+
+	noteRepo := note.NewRepository(database.Pool())
+	noteH := newNotesHandler(noteRepo, appLogger)
+
+	walletRepo := wallet.NewRepository(database.Pool())
+	walletH := newWalletHandler(walletRepo, appLogger)
+
 	if cfg.YandexAPIKey == "" || cfg.YandexFolderID == "" {
 		appLogger.Warn("yandex_config_missing", map[string]any{
 			"message": "set YANDEX_API_KEY and YANDEX_FOLDER_ID in .env",
@@ -437,11 +449,18 @@ func main() {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/api/health", healthHandler(appLogger))
-	mux.HandleFunc("/api/recordings", recordingsHandler(appLogger))
 	mux.HandleFunc("/api/logs", logsHandler(appLogger))
 	mux.HandleFunc("/api/transcribe", transcribeHandler(appLogger, yandexClient))
 	mux.HandleFunc("/api/summarize", summarizeStreamHandler(appLogger, llmClient))
 	mux.HandleFunc("/api/summarize-status", summarizeStatusHandler())
+	mux.HandleFunc("/api/auth/register", authH.register)
+	mux.HandleFunc("/api/auth/login", authH.login)
+	mux.Handle("/api/recordings", authMiddleware(http.HandlerFunc(recH.route)))
+	mux.Handle("/api/recordings/", authMiddleware(http.HandlerFunc(recH.routeSub)))
+	mux.Handle("/api/notes", authMiddleware(http.HandlerFunc(noteH.route)))
+	mux.Handle("/api/notes/", authMiddleware(http.HandlerFunc(noteH.routeSub)))
+	mux.Handle("/api/wallet", authMiddleware(http.HandlerFunc(walletH.route)))
+	mux.Handle("/api/wallet/", authMiddleware(http.HandlerFunc(walletH.routeSub)))
 
 	fileServer := http.FileServer(http.Dir("web"))
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

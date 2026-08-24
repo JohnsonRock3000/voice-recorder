@@ -1,4 +1,6 @@
-const WALLET_KEY = "voice-recorder-wallet";
+import * as walletApi from "./wallet-api.js";
+
+const LOCAL_KEY = "voice-recorder-wallet-local";
 
 const BASE_ACCOUNT_TYPES = [
   { key: "card", label: "Карта", icon: "💳" },
@@ -26,18 +28,20 @@ const PRESET_CATEGORIES = {
   ]
 };
 
-let wallet = load();
+let wallet = {
+  accounts: [],
+  transactions: [],
+  customCategories: [],
+  customAccountTypes: []
+};
 
-function load() {
+function loadLocal() {
   try {
-    const raw = localStorage.getItem(WALLET_KEY);
+    const raw = localStorage.getItem(LOCAL_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
 
     if (parsed && typeof parsed === "object") {
       return {
-        passwordHash: parsed.passwordHash || null,
-        accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
-        transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
         customCategories: Array.isArray(parsed.customCategories) ? parsed.customCategories : [],
         customAccountTypes: Array.isArray(parsed.customAccountTypes) ? parsed.customAccountTypes : []
       };
@@ -47,16 +51,26 @@ function load() {
   }
 
   return {
-    passwordHash: null,
-    accounts: [],
-    transactions: [],
     customCategories: [],
     customAccountTypes: []
   };
 }
 
-function persist() {
-  localStorage.setItem(WALLET_KEY, JSON.stringify(wallet));
+function persistLocal() {
+  localStorage.setItem(LOCAL_KEY, JSON.stringify({
+    customCategories: wallet.customCategories,
+    customAccountTypes: wallet.customAccountTypes
+  }));
+}
+
+export async function initWallet() {
+  const local = loadLocal();
+  wallet.customCategories = local.customCategories;
+  wallet.customAccountTypes = local.customAccountTypes;
+
+  const data = await walletApi.getWallet();
+  wallet.accounts = data.accounts || [];
+  wallet.transactions = data.transactions || [];
 }
 
 export function createId() {
@@ -92,7 +106,7 @@ export function addCustomAccountType(label, icon) {
 
   const type = { key, label: trimmed, icon: icon || "🏷️" };
   wallet.customAccountTypes.push(type);
-  persist();
+  persistLocal();
   return type;
 }
 
@@ -117,7 +131,7 @@ export function addCustomCategory(kind, name) {
 
   const category = { kind, name: trimmed, icon: "🏷️" };
   wallet.customCategories.push(category);
-  persist();
+  persistLocal();
   return category;
 }
 
@@ -129,7 +143,7 @@ export function getAccount(id) {
   return wallet.accounts.find((a) => a.id === id) || null;
 }
 
-export function createAccount({ name, type, color }) {
+export async function createAccount({ name, type, color }) {
   const account = {
     id: createId(),
     name,
@@ -138,26 +152,27 @@ export function createAccount({ name, type, color }) {
     createdAt: Date.now()
   };
 
-  wallet.accounts.push(account);
-  persist();
-  return account;
+  const created = await walletApi.createAccount(account);
+  wallet.accounts.push(created);
+  return created;
 }
 
-export function updateAccount(id, patch) {
+export async function updateAccount(id, patch) {
   const account = getAccount(id);
   if (!account) return null;
 
   Object.assign(account, patch);
-  persist();
+  const updated = await walletApi.updateAccount(id, account);
+  Object.assign(account, updated);
   return account;
 }
 
-export function deleteAccount(id) {
+export async function deleteAccount(id) {
+  await walletApi.deleteAccount(id);
   wallet.accounts = wallet.accounts.filter((a) => a.id !== id);
   wallet.transactions = wallet.transactions.filter(
     (t) => t.accountId !== id && t.toAccountId !== id
   );
-  persist();
 }
 
 export function getTransactions() {
@@ -168,29 +183,30 @@ export function getTransaction(id) {
   return wallet.transactions.find((t) => t.id === id) || null;
 }
 
-export function addTransaction(data) {
+export async function addTransaction(data) {
   const tx = Object.assign(
     { id: createId(), createdAt: Date.now() },
     data
   );
 
-  wallet.transactions.push(tx);
-  persist();
-  return tx;
+  const created = await walletApi.createTransaction(tx);
+  wallet.transactions.push(created);
+  return created;
 }
 
-export function updateTransaction(id, patch) {
+export async function updateTransaction(id, patch) {
   const tx = getTransaction(id);
   if (!tx) return null;
 
   Object.assign(tx, patch);
-  persist();
+  const updated = await walletApi.updateTransaction(id, tx);
+  Object.assign(tx, updated);
   return tx;
 }
 
-export function deleteTransaction(id) {
+export async function deleteTransaction(id) {
+  await walletApi.deleteTransaction(id);
   wallet.transactions = wallet.transactions.filter((t) => t.id !== id);
-  persist();
 }
 
 export function startTransaction(accountId) {
@@ -204,14 +220,15 @@ export function getStartBalance(accountId) {
   return tx ? tx.amount : 0;
 }
 
-export function setStartBalance(accountId, value, date) {
+export async function setStartBalance(accountId, value, date) {
   const existing = startTransaction(accountId);
 
   if (value > 0) {
     if (existing) {
       existing.amount = value;
+      await walletApi.updateTransaction(existing.id, existing);
     } else {
-      wallet.transactions.push({
+      const tx = {
         id: createId(),
         type: "income",
         accountId,
@@ -221,13 +238,14 @@ export function setStartBalance(accountId, value, date) {
         date: date || todayISO(),
         isStart: true,
         createdAt: Date.now()
-      });
+      };
+      const created = await walletApi.createTransaction(tx);
+      wallet.transactions.push(created);
     }
   } else if (existing) {
+    await walletApi.deleteTransaction(existing.id);
     wallet.transactions = wallet.transactions.filter((t) => t !== existing);
   }
-
-  persist();
 }
 
 export function getBalance(accountId) {
@@ -306,8 +324,10 @@ export function categoryBreakdown(year, month, accountId) {
     .sort((a, b) => b.total - a.total);
 }
 
+const LOCAL_PASSWORD_KEY = "voice-recorder-wallet-password";
+
 export function hasPassword() {
-  return !!wallet.passwordHash;
+  return !!localStorage.getItem(LOCAL_PASSWORD_KEY);
 }
 
 export async function hashPassword(password) {
@@ -320,10 +340,9 @@ export async function hashPassword(password) {
 }
 
 export async function createPassword(password) {
-  wallet.passwordHash = await hashPassword(password);
-  persist();
+  localStorage.setItem(LOCAL_PASSWORD_KEY, await hashPassword(password));
 }
 
 export async function checkPassword(password) {
-  return wallet.passwordHash === await hashPassword(password);
+  return localStorage.getItem(LOCAL_PASSWORD_KEY) === await hashPassword(password);
 }

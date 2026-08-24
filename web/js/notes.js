@@ -1,4 +1,5 @@
 import { sendLog } from "./api.js";
+import { requireAuth, bindLogout } from "./auth.js";
 
 const STORAGE_KEY = "voice-recorder-notes";
 const MAX_LEN = 100;
@@ -32,8 +33,11 @@ let deleteArmedId = null;
 let deleteArmedTimeout = null;
 let editingNote = null;
 
-init();
+bindLogout();
 
+if (requireAuth()) {
+  init();
+}
 function init() {
   bindModal();
   bindEditor();
