@@ -26,6 +26,9 @@ type Config struct {
 	JWTSecret        string
 	JWTTTL           time.Duration
 	DataDir          string
+
+	TelegramBotToken string
+	TelegramChatID   string
 }
 
 func Load() Config {
@@ -51,6 +54,9 @@ func Load() Config {
 		JWTSecret:        getEnv("JWT_SECRET", "change_me_in_production_12345"),
 		JWTTTL:           time.Duration(jwtTTLHours) * time.Hour,
 		DataDir:          getEnv("DATA_DIR", "data"),
+
+		TelegramBotToken: getEnv("TELEGRAM_BOT_TOKEN", ""),
+		TelegramChatID:   getEnv("TELEGRAM_CHAT_ID", ""),
 	}
 }
 

@@ -684,11 +684,11 @@ async function saveTx() {
   }
 
   if (editingTxId) {
-    ws.updateTransaction(editingTxId, data);
+    await ws.updateTransaction(editingTxId, data);
     showNotification("Операция обновлена");
     sendLog("info", "wallet_tx_updated", { id: editingTxId });
   } else {
-    ws.addTransaction(data);
+    await ws.addTransaction(data);
     showNotification(txType === "expense" ? "Расход добавлен" : txType === "income" ? "Доход добавлен" : "Перевод добавлен");
     sendLog("info", "wallet_tx_created", { type: txType, amount });
   }
@@ -715,7 +715,7 @@ function bindAccountModal() {
   on(accountSaveButton, "click", saveAccount);
 
   on(accountDeleteButton, "click", async () => {
-        if (!editingAccountId) return;
+    if (!editingAccountId) return;
 
     if (!deleteAccountArmed) {
       deleteAccountArmed = true;
@@ -728,7 +728,7 @@ function bindAccountModal() {
       return;
     }
 
-    ws.deleteAccount(editingAccountId);
+    await ws.deleteAccount(editingAccountId);
     accountModalOverlay.hidden = true;
 
     if (selectedAccountId === editingAccountId) selectedAccountId = null;
@@ -908,18 +908,18 @@ async function saveAccount() {
   let accountId = editingAccountId;
 
   if (accountId) {
-    ws.updateAccount(accountId, { name, type: typeKey, color: selectedColor });
+    await ws.updateAccount(accountId, { name, type: typeKey, color: selectedColor });
     showNotification("Счёт обновлён");
     sendLog("info", "wallet_account_updated", { id: accountId });
   } else {
-    const account = ws.createAccount({ name, type: typeKey, color: selectedColor });
+    const account = await ws.createAccount({ name, type: typeKey, color: selectedColor });
     accountId = account.id;
     showNotification("Счёт создан");
     sendLog("info", "wallet_account_created", { id: accountId, type: typeKey });
   }
 
-  if (startChanged) {
-    ws.setStartBalance(accountId, startValue);
+   if (startChanged) {
+    await ws.setStartBalance(accountId, startValue);
   }
 
   accountModalOverlay.hidden = true;

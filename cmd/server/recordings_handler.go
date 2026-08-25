@@ -13,16 +13,24 @@ import (
 	"voice-recorder/internal/auth"
 	"voice-recorder/internal/logger"
 	"voice-recorder/internal/recording"
+	"voice-recorder/internal/telegram"
 )
 
 type recordingsHandler struct {
 	repo    *recording.Repository
 	log     *logger.Logger
 	dataDir string
+	tg      *telegram.Bot
 }
 
-func newRecordingsHandler(repo *recording.Repository, log *logger.Logger, dataDir string) *recordingsHandler {
-	return &recordingsHandler{repo: repo, log: log, dataDir: dataDir}
+func newRecordingsHandler(repo *recording.Repository, log *logger.Logger, dataDir string, tg *telegram.Bot) *recordingsHandler {
+	return &recordingsHandler{repo: repo, log: log, dataDir: dataDir, tg: tg}
+}
+
+func (h *recordingsHandler) notify(title string, ctx map[string]any) {
+	if h.tg != nil {
+		go h.tg.SendError("ERROR", title, ctx)
+	}
 }
 
 func extFromMime(mime string) string {
@@ -183,7 +191,12 @@ func (h *recordingsHandler) create(w http.ResponseWriter, r *http.Request, userI
 
 	if err := h.repo.Create(r.Context(), userID, rec); err != nil {
 		h.log.Error("recording_create_error", map[string]any{"error": err.Error()})
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create recording"})
+		if tgBot != nil {
+			go tgBot.SendError("ERROR", "Ошибка создания записи", map[string]any{
+				"error": err.Error(),
+				"user":  userID,
+			})
+		}
 		return
 	}
 

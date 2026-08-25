@@ -18,6 +18,7 @@ import (
 	"voice-recorder/internal/logger"
 	"voice-recorder/internal/note"
 	"voice-recorder/internal/recording"
+	"voice-recorder/internal/telegram"
 	"voice-recorder/internal/user"
 	"voice-recorder/internal/wallet"
 	"voice-recorder/internal/yandex"
@@ -70,6 +71,35 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(payload)
+}
+
+var tgTitles = map[string]string{
+	"upload_error":           "📤 Не удалось загрузить аудиофайл с компьютера",
+	"recording_save_error":   "🎙 Не удалось сохранить запись на сервер",
+	"load_recordings_error":  "📋 Не удалось загрузить список записей",
+	"recording_rename_error": "✏️ Не удалось переименовать запись",
+	"recording_delete_error": "🗑 Не удалось удалить запись",
+	"transcription_error":    "🎧 Ошибка распознавания речи (Yandex)",
+	"summary_error":          "📝 Ошибка создания конспекта (YandexGPT)",
+	"text_edited_error":      "✏️ Не удалось сохранить текст",
+	"summary_edited_error":   "✏️ Не удалось сохранить конспект",
+}
+
+func notifyTelegram(tgBot *telegram.Bot, appLogger *logger.Logger, message string, ctx map[string]any) {
+	if tgBot == nil {
+		return
+	}
+
+	title := tgTitles[message]
+	if title == "" {
+		title = "⚠️ Ошибка: " + message
+	}
+
+	go func() {
+		if err := tgBot.SendError("ERROR", title, ctx); err != nil {
+			appLogger.Warn("telegram_send_failed", map[string]any{"error": err.Error()})
+		}
+	}()
 }
 
 func healthHandler(appLogger *logger.Logger) http.HandlerFunc {
@@ -126,7 +156,8 @@ func logsHandler(appLogger *logger.Logger) http.HandlerFunc {
 		case "warn":
 			appLogger.Warn(request.Message, request.Context)
 		case "error":
-			appLogger.Error(request.Message, request.Context)
+			appLogger.Error(entry.Message, entry.Context)
+			notifyTelegram(tgBot, appLogger, entry.Message, entry.Context)
 		default:
 			appLogger.Info(request.Message, request.Context)
 		}
@@ -416,13 +447,19 @@ func main() {
 	authMiddleware := auth.Middleware(authService, appLogger)
 
 	recRepo := recording.NewRepository(database.Pool())
-	recH := newRecordingsHandler(recRepo, appLogger, cfg.DataDir)
+	recH := newRecordingsHandler(recRepo, appLogger, cfg.DataDir, tgBot)
 
 	noteRepo := note.NewRepository(database.Pool())
 	noteH := newNotesHandler(noteRepo, appLogger)
 
 	walletRepo := wallet.NewRepository(database.Pool())
 	walletH := newWalletHandler(walletRepo, appLogger)
+
+	var tgBot *telegram.Bot
+	if cfg.TelegramBotToken != "" && cfg.TelegramChatID != "" {
+		tgBot = telegram.New(cfg.TelegramBotToken, cfg.TelegramChatID)
+		appLogger.Info("telegram_enabled", map[string]any{})
+	}
 
 	if cfg.YandexAPIKey == "" || cfg.YandexFolderID == "" {
 		appLogger.Warn("yandex_config_missing", map[string]any{
@@ -449,7 +486,7 @@ func main() {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/api/health", healthHandler(appLogger))
-	mux.HandleFunc("/api/logs", logsHandler(appLogger))
+	mux.HandleFunc("/api/logs", logsHandler(appLogger, tgBot))
 	mux.HandleFunc("/api/transcribe", transcribeHandler(appLogger, yandexClient))
 	mux.HandleFunc("/api/summarize", summarizeStreamHandler(appLogger, llmClient))
 	mux.HandleFunc("/api/summarize-status", summarizeStatusHandler())

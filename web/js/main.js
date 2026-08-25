@@ -347,11 +347,18 @@ function fallbackTitle(createdAt) {
   return `Запись ${formatDateTime(createdAt)}`;
 }
 
-function createId() {
-  return globalThis.crypto?.randomUUID?.() ??
-    `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+export function createId() {
+  if (globalThis.crypto?.randomUUID) {
+    return globalThis.crypto.randomUUID();
+  }
+  
+  // Fallback для старых браузеров
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
 }
-
 function sanitizeFileName(name) {
   return name
     .replace(/[\\/:*?"<>|]+/g, "-")
@@ -580,19 +587,19 @@ async function stopRecording() {
       });
     }
   } else {
-  setRecordStatus("Запись не была сохранена");
+    setRecordStatus("Запись не была сохранена");
 
-  await sendLog("warn", "recording_empty");
-}
+    await sendLog("warn", "recording_empty");
+  }
 
-if (recordingNameInput) {
-  recordingNameInput.value = "";
-}
+  if (recordingNameInput) {
+    recordingNameInput.value = "";
+  }
 
-elapsedSeconds = 0;
-updateTimer();
+  elapsedSeconds = 0;
+  updateTimer();
 
-setControlsState("idle");
+  setControlsState("idle");
 }
 
 function bindUpload() {
@@ -629,6 +636,16 @@ function bindUpload() {
 async function handleFiles(files) {
   for (const file of files) {
     const item = createUploadItem(file);
+
+    item.cancelButton.onclick = () => {
+      if (item.state === "processing" && item.abortController) {
+        item.abortController.abort();
+      } else if (item.state === "pending") {
+        item.state = "cancelled";
+        item.status.textContent = "Отменено";
+        item.actions.style.display = "none";
+      }
+    };
 
     uploadQueueItems.push(item);
 
@@ -675,7 +692,24 @@ function createUploadItem(file) {
   status.className = "upload-status";
   status.textContent = "В очереди...";
 
-  row.append(top, progress, status);
+  const actions = document.createElement("div");
+  actions.className = "upload-actions";
+  actions.style.display = "none";
+
+  const retryButton = document.createElement("button");
+  retryButton.type = "button";
+  retryButton.className = "btn btn-retry";
+  retryButton.textContent = "Повторить";
+  retryButton.style.display = "none";
+
+  const cancelButton = document.createElement("button");
+  cancelButton.type = "button";
+  cancelButton.className = "btn btn-cancel";
+  cancelButton.textContent = "Отмена";
+
+  actions.append(retryButton, cancelButton);
+
+  row.append(top, progress, status, actions);
 
   return {
     file,
@@ -683,7 +717,11 @@ function createUploadItem(file) {
     bar,
     status,
     nameInput,
-    state: "pending"
+    actions,
+    retryButton,
+    cancelButton,
+    state: "pending",
+    abortController: null
   };
 }
 
@@ -761,13 +799,13 @@ function flashDropZoneSuccess() {
 
 async function processUpload(item) {
   item.state = "processing";
+  item.abortController = new AbortController();
 
   const extension = (item.file.name.split(".").pop() || "").toLowerCase();
   const isAudioType = (item.file.type || "").startsWith("audio/");
 
   if (!ACCEPTED_EXTENSIONS.includes(extension) && !isAudioType) {
     failUpload(item, "Неподдерживаемый формат файла");
-
     await sendLog("warn", "upload_rejected", {
       file: item.file.name,
       reason: "unsupported_format"
@@ -780,7 +818,6 @@ async function processUpload(item) {
       item,
       "Файл больше лимита 250 МБ (примерно 2 часа звука)"
     );
-
     await sendLog("warn", "upload_rejected", {
       file: item.file.name,
       reason: "too_large",
@@ -801,7 +838,7 @@ async function processUpload(item) {
 
     const duration = await probeAudioDuration(buffer);
 
-    item.status.textContent = "Сохранение...";
+    item.status.textContent = "Загрузка на сервер...";
     item.bar.style.width = "90%";
 
     const id = createId();
@@ -830,6 +867,7 @@ async function processUpload(item) {
 
     item.row.classList.add("done");
     item.status.textContent = "Готово";
+    item.actions.style.display = "none";
 
     flashDropZoneSuccess();
 
@@ -842,14 +880,33 @@ async function processUpload(item) {
 
     await refreshRecordings();
   } catch (error) {
+    if (error.name === "AbortError") {
+      item.state = "cancelled";
+      item.status.textContent = "Отменено";
+      item.actions.style.display = "none";
+      return;
+    }
+
     console.error(error);
 
-    failUpload(
-      item,
-      error && error.name === "EncodingError"
-        ? "Неподдерживаемый формат: не удалось прочитать аудио"
-        : (error.message || "Ошибка загрузки файла")
-    );
+    const message = error && error.name === "EncodingError"
+      ? "Неподдерживаемый формат: не удалось прочитать аудио"
+      : (error.message || "Ошибка загрузки файла");
+
+    failUpload(item, message);
+
+    item.retryButton.style.display = "inline-block";
+    item.actions.style.display = "block";
+
+    item.retryButton.onclick = async () => {
+      item.state = "pending";
+      item.row.classList.remove("error");
+      item.retryButton.style.display = "none";
+      item.actions.style.display = "none";
+      item.status.textContent = "Повтор...";
+      item.bar.style.width = "0%";
+      await processUpload(item);
+    };
 
     await sendLog("error", "upload_error", {
       file: item.file.name,
@@ -1019,7 +1076,7 @@ function startRename(item, titleEl) {
 }
 
 async function togglePlay(item, button) {
-    if (!item.blob && !item.hasAudio) {
+  if (!item.blob && !item.hasAudio) {
     setRecordStatus("Нет аудио для воспроизведения");
     return;
 
@@ -1041,7 +1098,7 @@ async function togglePlay(item, button) {
 
   cleanupCurrentAudio();
 
-    try {
+  try {
     let blob = item.blob;
 
     if (!blob && item.hasAudio) {
@@ -1247,7 +1304,7 @@ function bindTranscribe() {
 }
 
 async function handleTranscribe() {
-   if (!recording.blob && !recording.hasAudio) {
+  if (!recording.blob && !recording.hasAudio) {
     setTextStatus(recording.id, "Нет аудио для распознавания");
     return;
   }
@@ -1282,7 +1339,7 @@ async function handleTranscribe() {
     id: recording.id
   });
 
-    try {
+  try {
     let blob;
 
     if (recording.blob) {
@@ -1510,7 +1567,7 @@ function bindSummary() {
 }
 
 async function handleSummary() {
- if (!recording.blob && !recording.hasAudio) {
+  if (!recording.blob && !recording.hasAudio) {
     setNotesStatus(recording.id, "Нет аудио для распознавания");
     return;
   }
@@ -1562,7 +1619,7 @@ async function handleSummary() {
       recording.text = text;
       recording.transcribedAt = Date.now();
 
- await storage.updateRecording(recording.id, {
+      await storage.updateRecording(recording.id, {
         title: recording.title,
         text: recording.text,
         summary: recording.summary || ""
