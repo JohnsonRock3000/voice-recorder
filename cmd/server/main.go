@@ -190,7 +190,7 @@ func logsHandler(appLogger *logger.Logger, tgBot *telegram.Bot) http.HandlerFunc
 	}
 }
 
-func transcribeHandler(appLogger *logger.Logger, yandexClient *yandex.Client) http.HandlerFunc {
+func transcribeHandler(appLogger *logger.Logger, yandexClient *yandex.Client, llmClient *llm.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{
@@ -276,6 +276,15 @@ func transcribeHandler(appLogger *logger.Logger, yandexClient *yandex.Client) ht
 			"file":       header.Filename,
 			"textLength": len(text),
 		})
+
+		cleaned, cleanErr := llmClient.Clean(ctx, text)
+		if cleanErr != nil {
+			appLogger.Warn("transcribe_clean_failed", map[string]any{
+				"error": cleanErr.Error(),
+			})
+		} else {
+			text = cleaned
+		}
 
 		writeJSON(w, http.StatusOK, map[string]string{
 			"text": text,
@@ -533,7 +542,7 @@ func main() {
 
 	mux.HandleFunc("/api/health", healthHandler(appLogger))
 	mux.HandleFunc("/api/logs", logsHandler(appLogger, tgBot))
-	mux.HandleFunc("/api/transcribe", transcribeHandler(appLogger, yandexClient))
+	mux.HandleFunc("/api/transcribe", transcribeHandler(appLogger, yandexClient, llmClient))
 	mux.HandleFunc("/api/summarize", summarizeStreamHandler(appLogger, llmClient))
 	mux.HandleFunc("/api/summarize-status", summarizeStatusHandler())
 

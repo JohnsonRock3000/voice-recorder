@@ -277,6 +277,8 @@ func isTransient(err error) bool {
 		strings.Contains(message, "server misbehaving") ||
 		strings.Contains(message, "no such host") ||
 		strings.Contains(message, "i/o timeout") ||
+		strings.Contains(message, "Client.Timeout") ||
+		strings.Contains(message, "context deadline exceeded") ||
 		strings.Contains(message, "connection reset") ||
 		strings.Contains(message, "EOF") ||
 		strings.Contains(message, "temporary failure")

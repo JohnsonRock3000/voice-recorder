@@ -76,6 +76,16 @@ const notesEditorActions = document.getElementById("notesEditorActions");
 const notesSaveButton = document.getElementById("notesSaveButton");
 const notesCancelEditButton = document.getElementById("notesCancelEditButton");
 const notesDownloadButton = document.getElementById("notesDownloadButton");
+const playerBar = document.getElementById("playerBar");
+const playerTitle = document.getElementById("playerTitle");
+const playerBack = document.getElementById("playerBack");
+const playerPlayPause = document.getElementById("playerPlayPause");
+const playerForward = document.getElementById("playerForward");
+const playerSpeed = document.getElementById("playerSpeed");
+const playerSeek = document.getElementById("playerSeek");
+const playerCurrent = document.getElementById("playerCurrent");
+const playerDuration = document.getElementById("playerDuration");
+const playerClose = document.getElementById("playerClose");
 const textRenameButton = document.getElementById("textRenameButton");
 const textDeleteButton = document.getElementById("textDeleteButton");
 const notesRenameButton = document.getElementById("notesRenameButton");
@@ -111,6 +121,8 @@ const notesStatusById = new Map();
 let currentAudio = null;
 let currentUrl = null;
 let currentPlayButton = null;
+let currentPlayingId = null;
+const sentencePlayButton = { textContent: "", title: "" };
 
 bindLogout();
 
@@ -125,6 +137,8 @@ async function init() {
   bindFilters();
   bindSearch();
   bindRecorder();
+  bindHotkeys();
+  bindPlayer();
   bindUpload();
   bindTranscribe();
   bindDownload();
@@ -600,9 +614,66 @@ function setControlsState(state) {
 }
 
 function bindRecorder() {
-  on(startButton, "click", startRecording);
-  on(pauseResumeButton, "click", pauseOrResume);
-  on(stopButton, "click", stopRecording);
+  on(startButton, "click", (event) => {
+    event.currentTarget.blur();
+    startRecording();
+  });
+  on(pauseResumeButton, "click", (event) => {
+    event.currentTarget.blur();
+    pauseOrResume();
+  });
+  on(stopButton, "click", (event) => {
+    event.currentTarget.blur();
+    stopRecording();
+  });
+}
+
+function isTypingTarget(element) {
+  if (!element) {
+    return false;
+  }
+
+  const tag = (element.tagName || "").toLowerCase();
+
+  return (
+    tag === "input" ||
+    tag === "textarea" ||
+    tag === "select" ||
+    element.isContentEditable
+  );
+}
+
+function bindHotkeys() {
+  document.addEventListener("keydown", (event) => {
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+
+    if (isTypingTarget(document.activeElement)) {
+      return;
+    }
+
+    if (event.code === "KeyR") {
+      event.preventDefault();
+      startRecording();
+      return;
+    }
+
+    if (event.code === "Space") {
+      if (recorder && (recorder.state === "recording" || recorder.state === "paused")) {
+        event.preventDefault();
+        pauseOrResume();
+      }
+      return;
+    }
+
+    if (event.code === "KeyS") {
+      if (recorder && recorder.state !== "inactive") {
+        event.preventDefault();
+        stopRecording();
+      }
+    }
+  });
 }
 
 async function startRecording() {
@@ -1273,6 +1344,7 @@ async function togglePlay(item, button) {
     currentUrl = URL.createObjectURL(blob);
     currentAudio = new Audio(currentUrl);
     currentPlayButton = button;
+        currentPlayingId = item.id;
 
     button.textContent = "⏸";
     button.title = "Пауза";
@@ -1290,6 +1362,40 @@ async function togglePlay(item, button) {
       setRecordStatus("Не удалось воспроизвести запись");
     };
 
+    currentAudio.ontimeupdate = () => {
+      if (playerCurrent) {
+        playerCurrent.textContent = formatTime(Math.floor(currentAudio.currentTime));
+      }
+      if (playerSeek && currentAudio.duration) {
+        playerSeek.value = (currentAudio.currentTime / currentAudio.duration) * 100;
+      }
+    };
+
+    currentAudio.onloadedmetadata = () => {
+      if (playerDuration) {
+        playerDuration.textContent = formatTime(Math.floor(currentAudio.duration));
+      }
+    };
+
+    currentAudio.onplay = () => {
+      if (playerPlayPause) playerPlayPause.textContent = "⏸";
+    };
+
+    currentAudio.onpause = () => {
+      if (playerPlayPause) playerPlayPause.textContent = "▶";
+    };
+
+    if (playerBar) {
+      playerBar.hidden = false;
+      if (playerTitle) {
+        playerTitle.textContent = item.title || fallbackTitle(item.createdAt);
+      }
+    }
+
+    if (playerSpeed && currentAudio) {
+      currentAudio.playbackRate = parseFloat(playerSpeed.value || "1");
+    }
+
     await currentAudio.play();
   } catch (error) {
     console.error(error);
@@ -1305,6 +1411,10 @@ function cleanupCurrentAudio() {
     currentAudio.pause();
     currentAudio.onended = null;
     currentAudio.onerror = null;
+    currentAudio.ontimeupdate = null;
+    currentAudio.onloadedmetadata = null;
+    currentAudio.onplay = null;
+    currentAudio.onpause = null;
   }
 
   if (currentUrl) {
@@ -1316,9 +1426,63 @@ function cleanupCurrentAudio() {
     currentPlayButton.title = "Воспроизвести";
   }
 
+  if (playerBar) {
+    playerBar.hidden = true;
+  }
+
+  if (playerSeek) {
+    playerSeek.value = 0;
+  }
+
   currentAudio = null;
   currentUrl = null;
   currentPlayButton = null;
+  currentPlayingId = null;
+}
+
+function bindPlayer() {
+  on(playerBack, "click", () => {
+    if (currentAudio) {
+      currentAudio.currentTime = Math.max(0, currentAudio.currentTime - 15);
+    }
+  });
+
+  on(playerForward, "click", () => {
+    if (currentAudio) {
+      currentAudio.currentTime = Math.min(
+        currentAudio.duration || 0,
+        currentAudio.currentTime + 15
+      );
+    }
+  });
+
+  on(playerPlayPause, "click", () => {
+    if (!currentAudio) {
+      return;
+    }
+    if (currentAudio.paused) {
+      currentAudio.play();
+    } else {
+      currentAudio.pause();
+    }
+  });
+
+  on(playerSpeed, "change", () => {
+    if (currentAudio) {
+      currentAudio.playbackRate = parseFloat(playerSpeed.value);
+    }
+  });
+
+  on(playerSeek, "input", () => {
+    if (currentAudio && currentAudio.duration) {
+      currentAudio.currentTime =
+        (parseFloat(playerSeek.value) / 100) * currentAudio.duration;
+    }
+  });
+
+  on(playerClose, "click", () => {
+    cleanupCurrentAudio();
+  });
 }
 
 function startDetailRename(item, titleEl) {
@@ -1533,6 +1697,91 @@ function selectTextRecording(id) {
   renderTextDetail();
 }
 
+async function seekToSentence(item, seconds) {
+  if (currentAudio && currentPlayingId === item.id) {
+    currentAudio.currentTime = seconds;
+    if (currentAudio.paused) {
+      await currentAudio.play();
+    }
+    return;
+  }
+
+  await togglePlay(item, sentencePlayButton);
+
+  if (currentAudio) {
+    const apply = () => {
+      if (currentAudio) {
+        currentAudio.currentTime = seconds;
+      }
+    };
+
+    if (currentAudio.readyState >= 1) {
+      apply();
+    } else {
+      currentAudio.addEventListener("loadedmetadata", apply, { once: true });
+    }
+  }
+}
+
+function splitIntoSegments(paragraph) {
+  let segments = paragraph.match(/[^.!?…,;]+[.!?…,;]*/g) || [paragraph];
+
+  // Нет пунктуации — бьём на куски по ~12 слов,
+  // чтобы подсветка не была целым абзацем
+  if (segments.length === 1 && paragraph.trim().length > 60) {
+    const words = paragraph.trim().split(/\s+/);
+    segments = [];
+
+    for (let i = 0; i < words.length; i += 12) {
+      segments.push(words.slice(i, i + 12).join(" ") + " ");
+    }
+  }
+
+  return segments;
+}
+
+function renderTextWithTimecodes(container, text, duration, item) {
+  container.innerHTML = "";
+
+  const paragraphs = (text || "").split(/\n+/).filter((p) => p.trim());
+
+  if (!paragraphs.length) {
+    return;
+  }
+
+  // Нет длительности — тайм-коды бессмысленны, обычный текст
+  if (!duration) {
+    container.textContent = text;
+    return;
+  }
+
+  const totalChars = (text || "").replace(/\s+/g, "").length || 1;
+  let charCursor = 0;
+
+  for (const paragraph of paragraphs) {
+    const pEl = document.createElement("p");
+    pEl.className = "text-paragraph";
+
+    for (const sentence of splitIntoSegments(paragraph)) {
+      const seconds = Math.floor((charCursor / totalChars) * duration);
+
+      const span = document.createElement("span");
+      span.className = "text-sentence";
+      span.textContent = sentence;
+      span.title = formatTime(seconds);
+
+      span.addEventListener("click", () => {
+        seekToSentence(item, seconds);
+      });
+
+      charCursor += sentence.replace(/\s+/g, "").length;
+      pEl.appendChild(span);
+    }
+
+    container.appendChild(pEl);
+  }
+}
+
 function renderTextDetail() {
   const recording = findRecording(selectedTextId);
 
@@ -1552,7 +1801,7 @@ function renderTextDetail() {
 
   if (textOutput) {
     textOutput.hidden = false;
-    textOutput.textContent = recording.text || "";
+    renderTextWithTimecodes(textOutput, recording.text || "", recording.duration || 0, recording);
   }
 
   setHidden(textEditor, true);

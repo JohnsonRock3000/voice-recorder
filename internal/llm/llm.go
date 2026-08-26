@@ -216,6 +216,31 @@ func splitChunks(text string, limit int) []string {
 	return chunks
 }
 
+func (c *Client) Clean(ctx context.Context, text string) (string, error) {
+	chunks := splitChunks(text, chunkLimit)
+
+	cleanedParts := make([]string, 0, len(chunks))
+
+	for i, chunk := range chunks {
+		cleaned, err := c.complete(ctx, systemClean, chunk, 0.2, "4000")
+		if err != nil {
+			return "", fmt.Errorf("очистка текста (часть %d/%d): %w", i+1, len(chunks), err)
+		}
+
+		if c.logger != nil {
+			c.logger.Info("llm_clean_chunk", map[string]any{
+				"part":   i + 1,
+				"total":  len(chunks),
+				"length": len([]rune(cleaned)),
+			})
+		}
+
+		cleanedParts = append(cleanedParts, cleaned)
+	}
+
+	return strings.Join(cleanedParts, "\n\n"), nil
+}
+
 func (c *Client) Summarize(
 	ctx context.Context,
 	text string,
