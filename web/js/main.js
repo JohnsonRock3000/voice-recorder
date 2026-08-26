@@ -34,6 +34,7 @@ const recordingNameInput = document.getElementById("recordingName");
 const themeToggle = document.getElementById("themeToggle");
 const processingToggle = document.getElementById("processingToggle");
 const searchInputs = Array.from(document.querySelectorAll(".search-input"));
+const autoTranscribeToggle = document.getElementById("autoTranscribeToggle");
 const searchInput = document.getElementById("searchInput");
 
 const dropZone = document.getElementById("dropZone");
@@ -118,6 +119,7 @@ if (requireAuth()) {
 async function init() {
   initTheme();
   bindProcessing();
+  bindAutoTranscribeToggle();
   bindTabs();
   bindFilters();
   bindSearch();
@@ -622,6 +624,8 @@ async function stopRecording() {
     try {
       await storage.saveRecording(recording, blob);
 
+      autoTranscribe(recording);
+
       setRecordStatus("Запись сохранена");
 
       await sendLog("info", "recording_saved", {
@@ -914,6 +918,8 @@ async function processUpload(item) {
     };
 
     await storage.saveRecording(recording, recording.blob);
+
+        autoTranscribe(recording);
 
     item.bar.style.width = "100%";
     item.state = "done";
@@ -1458,6 +1464,80 @@ function renderTextDetail() {
 
   setHidden(downloadButton, !recording.text);
   setHidden(textEditButton, !recording.text);
+}
+
+const AUTO_TRANSCRIBE_MIN_SECONDS = 30;
+
+function isAutoTranscribeOn() {
+  return localStorage.getItem("voice-recorder-autotranscribe") !== "off";
+}
+
+function bindAutoTranscribeToggle() {
+  if (!autoTranscribeToggle) {
+    return;
+  }
+
+  autoTranscribeToggle.checked = isAutoTranscribeOn();
+
+  autoTranscribeToggle.addEventListener("change", () => {
+    localStorage.setItem(
+      "voice-recorder-autotranscribe",
+      autoTranscribeToggle.checked ? "on" : "off"
+    );
+  });
+}
+
+async function autoTranscribe(recording) {
+  if (!isAutoTranscribeOn()) return;
+  if ((recording.duration || 0) < AUTO_TRANSCRIBE_MIN_SECONDS) return;
+  if (recording.text || isTranscribing || isSummarizing) return;
+  if (!recording.blob && !recording.hasAudio) return;
+
+  isTranscribing = true;
+  processingId = recording.id;
+  renderTextList();
+  renderNotesList();
+
+  try {
+    let blob = recording.blob;
+
+    if (!blob && recording.hasAudio) {
+      blob = await storage.getAudioBlob(recording.id);
+    }
+
+    if (!blob) {
+      return;
+    }
+
+    const text = await transcribeBlob(blob);
+
+    recording.text = text;
+    recording.transcribedAt = Date.now();
+
+    await storage.updateRecording(recording.id, {
+      title: recording.title,
+      text: recording.text,
+      summary: recording.summary || "",
+      transcribedAt: recording.transcribedAt
+    });
+
+    await refreshRecordings();
+    showNotification("Текст распознан автоматически");
+    await sendLog("info", "auto_transcription_success", { id: recording.id });
+  } catch (error) {
+    console.error(error);
+    setTextStatus(recording.id, error.message || "Ошибка распознавания текста");
+    await sendLog("error", "auto_transcription_error", {
+      id: recording.id,
+      error: String(error)
+    });
+  } finally {
+    isTranscribing = false;
+    processingId = null;
+    renderTextList();
+    renderNotesList();
+    renderTextDetail();
+  }
 }
 
 function bindTranscribe() {
