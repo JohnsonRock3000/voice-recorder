@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -15,6 +17,8 @@ import (
 	"voice-recorder/internal/recording"
 	"voice-recorder/internal/telegram"
 )
+
+var validIDRegex = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 type recordingsHandler struct {
 	repo    *recording.Repository
@@ -31,6 +35,45 @@ func (h *recordingsHandler) notify(title string, ctx map[string]any) {
 	if h.tg != nil {
 		go h.tg.SendError("ERROR", title, ctx)
 	}
+}
+
+func isValidAudioHeader(header []byte) bool {
+	// Проверка магических чисел для основных аудиоформатов
+	if len(header) < 12 {
+		return false
+	}
+
+	// MP3 с ID3 тегом
+	if bytes.HasPrefix(header, []byte("ID3")) {
+		return true
+	}
+
+	// MP3 без тега (синхро-слово 0xFF 0xFB)
+	if len(header) >= 2 && header[0] == 0xFF && (header[1]&0xE0) == 0xE0 {
+		return true
+	}
+
+	// WAV (RIFF....WAVE)
+	if bytes.HasPrefix(header, []byte("RIFF")) && len(header) >= 12 && bytes.Equal(header[8:12], []byte("WAVE")) {
+		return true
+	}
+
+	// OGG
+	if bytes.HasPrefix(header, []byte("OggS")) {
+		return true
+	}
+
+	// FLAC (fLaC)
+	if bytes.HasPrefix(header, []byte("fLaC")) {
+		return true
+	}
+
+	// M4A/AAC (ftyp)
+	if len(header) >= 8 && bytes.Equal(header[4:8], []byte("ftyp")) {
+		return true
+	}
+
+	return false
 }
 
 func extFromMime(mime string) string {
@@ -124,6 +167,11 @@ func (h *recordingsHandler) create(w http.ResponseWriter, r *http.Request, userI
 		return
 	}
 
+	if !validIDRegex.MatchString(id) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid recording id format"})
+		return
+	}
+
 	duration, _ := strconv.Atoi(r.FormValue("duration"))
 	createdAt, _ := strconv.ParseInt(r.FormValue("createdAt"), 10, 64)
 
@@ -161,6 +209,28 @@ func (h *recordingsHandler) create(w http.ResponseWriter, r *http.Request, userI
 	if err == nil {
 		defer file.Close()
 
+		// Читаем первые 512 байт для проверки типа файла
+		header := make([]byte, 512)
+		n, err := file.Read(header)
+		if err != nil {
+			h.log.Error("audio_read_header_error", map[string]any{"error": err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to read audio file"})
+			return
+		}
+
+		// Проверяем, действительно ли это аудиофайл
+		if !isValidAudioHeader(header[:n]) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid audio file format"})
+			return
+		}
+
+		// Возвращаем указатель файла в начало перед копированием
+		if _, err := file.Seek(0, 0); err != nil {
+			h.log.Error("audio_seek_error", map[string]any{"error": err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to process audio file"})
+			return
+		}
+
 		dir := filepath.Join(h.dataDir, "audio", userID)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			h.log.Error("audio_mkdir_error", map[string]any{"error": err.Error()})
@@ -168,7 +238,8 @@ func (h *recordingsHandler) create(w http.ResponseWriter, r *http.Request, userI
 			return
 		}
 
-		path := filepath.Join(dir, id+extFromMime(rec.MimeType))
+		safeID := filepath.Base(id)
+		path := filepath.Join(dir, safeID+extFromMime(rec.MimeType))
 
 		dst, err := os.Create(path)
 		if err != nil {

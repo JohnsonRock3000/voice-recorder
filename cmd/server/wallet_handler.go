@@ -165,3 +165,33 @@ func (h *walletHandler) deleteTransaction(w http.ResponseWriter, r *http.Request
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
+
+func (h *walletHandler) deduct(w http.ResponseWriter, r *http.Request, userID string) {
+	var req struct {
+		Amount    float64 `json:"amount"`
+		Reason    string  `json:"reason"`
+		AccountID string  `json:"accountId"` // С какого счета списываем
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request"})
+		return
+	}
+
+	if req.Amount <= 0 || req.AccountID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "amount must be positive and accountId is required"})
+		return
+	}
+
+	err := h.repo.DeductFunds(r.Context(), userID, req.Amount, req.Reason, req.AccountID)
+	if err != nil {
+		h.log.Error("wallet_deduct_error", map[string]any{
+			"error": err.Error(),
+			"user":  userID,
+		})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to deduct funds"})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"status": "success"})
+}

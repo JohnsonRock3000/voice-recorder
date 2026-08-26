@@ -474,6 +474,7 @@ func main() {
 		cfg.YandexBucketName,
 		cfg.YandexAccessKey,
 		cfg.YandexSecretKey,
+		cfg.YandexTimeoutSec,
 	)
 
 	llmClient := llm.New(

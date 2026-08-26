@@ -351,7 +351,7 @@ export function createId() {
   if (globalThis.crypto?.randomUUID) {
     return globalThis.crypto.randomUUID();
   }
-  
+
   // Fallback для старых браузеров
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
@@ -455,6 +455,11 @@ function bindRecorder() {
 
 async function startRecording() {
   try {
+    if (recorder) {
+      console.warn("Запись уже идёт, игнорируем повторный запрос");
+      return;
+    }
+
     setRecordStatus("Запрос доступа к микрофону...");
 
     elapsedSeconds = 0;
@@ -523,6 +528,57 @@ async function stopRecording() {
   if (!recorder) {
     return;
   }
+  async function stopRecording() {
+  if (!recorder) {
+    return;
+  }
+
+  // НОВАЯ ПРОВЕРКА: временно блокируем повторный вызов
+  const currentRecorder = recorder;
+  recorder = null; // Сбрасываем сразу, чтобы предотвратить повторный вход
+
+  try {
+    stopTimer();
+
+    const duration = elapsedSeconds;
+    const customName = recordingNameInput
+      ? recordingNameInput.value.trim()
+      : "";
+
+    if (timerElement) {
+      timerElement.classList.remove("active");
+    }
+
+    setControlsState("saving");
+    setRecordStatus("Сохранение записи...");
+
+    await sendLog("info", "record_stop", {
+      duration
+    });
+
+    const blob = await currentRecorder.stop();
+
+    if (blob && blob.size > 0) {
+      // ... ваш код сохранения ...
+    } else {
+      setRecordStatus("Запись не была сохранена");
+      await sendLog("warn", "recording_empty");
+    }
+
+    if (recordingNameInput) {
+      recordingNameInput.value = "";
+    }
+
+    elapsedSeconds = 0;
+    updateTimer();
+
+    setControlsState("idle");
+  } catch (error) {
+    console.error("Ошибка при остановке записи:", error);
+    setRecordStatus("Ошибка при сохранении записи");
+    setControlsState("idle");
+  }
+}
 
   stopTimer();
 

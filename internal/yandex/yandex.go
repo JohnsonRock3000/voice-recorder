@@ -26,9 +26,10 @@ type Client struct {
 	accessKey  string
 	secretKey  string
 	httpClient *http.Client
+	timeout    time.Duration
 }
 
-func New(apiKey, folderID, language, bucketName, accessKey, secretKey string) *Client {
+func New(apiKey, folderID, language, bucketName, accessKey, secretKey string, timeoutSec int) *Client {
 	return &Client{
 		apiKey:     apiKey,
 		folderID:   folderID,
@@ -36,9 +37,8 @@ func New(apiKey, folderID, language, bucketName, accessKey, secretKey string) *C
 		bucketName: bucketName,
 		accessKey:  accessKey,
 		secretKey:  secretKey,
-		httpClient: &http.Client{
-			Timeout: 60 * time.Second,
-		},
+		httpClient: &http.Client{Timeout: 30 * time.Second},
+		timeout:    time.Duration(timeoutSec) * time.Second,
 	}
 }
 
@@ -229,7 +229,7 @@ func (c *Client) startRecognition(ctx context.Context, audioURL string) (string,
 }
 
 func (c *Client) waitForResult(ctx context.Context, operationID string) (string, error) {
-	deadline := time.After(10 * time.Minute)
+	deadline := time.After(c.timeout)
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 
