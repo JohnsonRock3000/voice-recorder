@@ -919,7 +919,7 @@ async function processUpload(item) {
 
     await storage.saveRecording(recording, recording.blob);
 
-        autoTranscribe(recording);
+    autoTranscribe(recording);
 
     item.bar.style.width = "100%";
     item.state = "done";
