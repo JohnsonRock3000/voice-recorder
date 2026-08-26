@@ -20,6 +20,35 @@ import (
 
 var validIDRegex = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
+func isValidAudioHeader(header []byte) bool {
+	if len(header) < 12 {
+		return false
+	}
+	if bytes.HasPrefix(header, []byte("ID3")) {
+		return true
+	}
+	if header[0] == 0xFF && (header[1]&0xE0) == 0xE0 {
+		return true
+	}
+	if bytes.HasPrefix(header, []byte("RIFF")) && bytes.Equal(header[8:12], []byte("WAVE")) {
+		return true
+	}
+	if bytes.HasPrefix(header, []byte("OggS")) {
+		return true
+	}
+	if bytes.HasPrefix(header, []byte("fLaC")) {
+		return true
+	}
+	if bytes.Equal(header[4:8], []byte("ftyp")) {
+		return true
+	}
+	// WebM / Matroska (EBML) — формат, в котором пишет браузер
+	if bytes.HasPrefix(header, []byte{0x1A, 0x45, 0xDF, 0xA3}) {
+		return true
+	}
+	return false
+}
+
 type recordingsHandler struct {
 	repo    *recording.Repository
 	log     *logger.Logger
@@ -35,42 +64,6 @@ func (h *recordingsHandler) notify(title string, ctx map[string]any) {
 	if h.tg != nil {
 		go h.tg.SendError("ERROR", title, ctx)
 	}
-}
-
-func isValidAudioHeader(header []byte) bool {
-	if len(header) < 12 {
-		return false
-	}
-
-	if bytes.HasPrefix(header, []byte("ID3")) {
-		return true
-	}
-
-	if len(header) >= 2 && header[0] == 0xFF && (header[1]&0xE0) == 0xE0 {
-		return true
-	}
-
-	if bytes.HasPrefix(header, []byte("RIFF")) && len(header) >= 12 && bytes.Equal(header[8:12], []byte("WAVE")) {
-		return true
-	}
-
-	if bytes.HasPrefix(header, []byte("OggS")) {
-		return true
-	}
-
-	if bytes.HasPrefix(header, []byte{0x1A, 0x45, 0xDF, 0xA3}) {
-		return true
-	}
-
-	if bytes.HasPrefix(header, []byte("fLaC")) {
-		return true
-	}
-
-	if len(header) >= 8 && bytes.Equal(header[4:8], []byte("ftyp")) {
-		return true
-	}
-
-	return false
 }
 
 func extFromMime(mime string) string {
@@ -206,24 +199,19 @@ func (h *recordingsHandler) create(w http.ResponseWriter, r *http.Request, userI
 	if err == nil {
 		defer file.Close()
 
-		// Читаем первые 512 байт для проверки типа файла
 		header := make([]byte, 512)
 		n, err := file.Read(header)
 		if err != nil {
-			h.log.Error("audio_read_header_error", map[string]any{"error": err.Error()})
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to read audio file"})
 			return
 		}
 
-		// Проверяем, действительно ли это аудиофайл
 		if !isValidAudioHeader(header[:n]) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid audio file format"})
 			return
 		}
 
-		// Возвращаем указатель файла в начало перед копированием
 		if _, err := file.Seek(0, 0); err != nil {
-			h.log.Error("audio_seek_error", map[string]any{"error": err.Error()})
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to process audio file"})
 			return
 		}

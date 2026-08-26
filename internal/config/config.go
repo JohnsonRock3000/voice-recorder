@@ -12,7 +12,7 @@ type Config struct {
 	Port             string
 	YandexAPIKey     string
 	YandexFolderID   string
-	YandexTimeoutSec int `env:"YANDEX_TIMEOUT_SEC" envDefault:"600"`
+	YandexTimeoutSec int
 	Language         string
 	YandexBucketName string
 	YandexAccessKey  string
