@@ -81,3 +81,6 @@ voice-recorder-logs:
 
 ps:
 	@$(DC) ps
+
+serv-run:
+	@make env-up && make env-port-forward && make migrate-up && make voice-recorder-run

@@ -38,37 +38,34 @@ func (h *recordingsHandler) notify(title string, ctx map[string]any) {
 }
 
 func isValidAudioHeader(header []byte) bool {
-	// Проверка магических чисел для основных аудиоформатов
 	if len(header) < 12 {
 		return false
 	}
 
-	// MP3 с ID3 тегом
 	if bytes.HasPrefix(header, []byte("ID3")) {
 		return true
 	}
 
-	// MP3 без тега (синхро-слово 0xFF 0xFB)
 	if len(header) >= 2 && header[0] == 0xFF && (header[1]&0xE0) == 0xE0 {
 		return true
 	}
 
-	// WAV (RIFF....WAVE)
 	if bytes.HasPrefix(header, []byte("RIFF")) && len(header) >= 12 && bytes.Equal(header[8:12], []byte("WAVE")) {
 		return true
 	}
 
-	// OGG
 	if bytes.HasPrefix(header, []byte("OggS")) {
 		return true
 	}
 
-	// FLAC (fLaC)
+	if bytes.HasPrefix(header, []byte{0x1A, 0x45, 0xDF, 0xA3}) {
+		return true
+	}
+
 	if bytes.HasPrefix(header, []byte("fLaC")) {
 		return true
 	}
 
-	// M4A/AAC (ftyp)
 	if len(header) >= 8 && bytes.Equal(header[4:8], []byte("ftyp")) {
 		return true
 	}

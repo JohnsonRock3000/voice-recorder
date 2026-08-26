@@ -13,7 +13,6 @@ type Config struct {
 	YandexAPIKey     string
 	YandexFolderID   string
 	YandexTimeoutSec int `env:"YANDEX_TIMEOUT_SEC" envDefault:"600"`
-
 	Language         string
 	YandexBucketName string
 	YandexAccessKey  string
@@ -42,6 +41,7 @@ func Load() Config {
 		Port:             getEnv("PORT", "8080"),
 		YandexAPIKey:     os.Getenv("YANDEX_API_KEY"),
 		YandexFolderID:   os.Getenv("YANDEX_FOLDER_ID"),
+		YandexTimeoutSec: getEnvInt("YANDEX_TIMEOUT_SEC", 600),
 		Language:         getEnv("TRANSCRIBE_LANGUAGE", "ru-RU"),
 		YandexBucketName: os.Getenv("YANDEX_BUCKET_NAME"),
 		YandexAccessKey:  os.Getenv("YANDEX_ACCESS_KEY"),
@@ -67,6 +67,15 @@ func getEnv(key, defaultValue string) string {
 		return value
 	}
 
+	return defaultValue
+}
+
+func getEnvInt(key string, defaultValue int) int {
+	if value := os.Getenv(key); value != "" {
+		if i, err := strconv.Atoi(value); err == nil {
+			return i
+		}
+	}
 	return defaultValue
 }
 

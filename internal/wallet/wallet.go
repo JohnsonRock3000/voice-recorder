@@ -200,23 +200,30 @@ func (r *Repository) DeductFunds(ctx context.Context, userID string, amount floa
 	}
 	defer tx.Rollback(ctx)
 
-	// Генерируем уникальный ID для серверной транзакции
-	txID := fmt.Sprintf("srv_%d", time.Now().UnixNano())
+	var exists bool
+	err = tx.QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM wallet_accounts WHERE id = $1 AND user_id = $2
+		)
+	`, accountID, userID).Scan(&exists)
+	if err != nil {
+		return fmt.Errorf("failed to verify account: %w", err)
+	}
+	if !exists {
+		return fmt.Errorf("account not found or does not belong to user")
+	}
 
-	// Создаем запись о списании средств в таблице транзакций
 	_, err = tx.Exec(ctx, `
 		INSERT INTO wallet_transactions
-			(id, user_id, account_id, type, amount, category, note, date, is_start, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			(user_id, account_id, type, amount, category, note, date, is_start)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE)
 	`,
-		txID, userID, accountID, "expense", amount, "API", reason,
-		time.Now().Format("2006-01-02"), false, time.Now(),
+		userID, accountID, "expense", amount, "API", reason, time.Now().Format("2006-01-02"),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to record deduct transaction: %w", err)
 	}
 
-	// Фиксируем транзакцию
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("failed to commit transaction: %w", err)
 	}

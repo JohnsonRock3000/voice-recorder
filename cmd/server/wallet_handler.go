@@ -55,6 +55,8 @@ func (h *walletHandler) routeSub(w http.ResponseWriter, r *http.Request) {
 		h.updateTransaction(w, r, userID, parts[1])
 	case parts[0] == "transactions" && len(parts) == 2 && r.Method == http.MethodDelete:
 		h.deleteTransaction(w, r, userID, parts[1])
+	case parts[0] == "deduct" && len(parts) == 1 && r.Method == http.MethodPost:
+		h.deduct(w, r, userID)
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	}
