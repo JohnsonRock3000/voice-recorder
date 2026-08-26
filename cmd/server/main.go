@@ -236,6 +236,16 @@ func transcribeHandler(appLogger *logger.Logger, yandexClient *yandex.Client) ht
 			return
 		}
 
+		if !isValidAudioHeader(audio) {
+			appLogger.Warn("transcribe_invalid_audio", map[string]any{
+				"file": header.Filename,
+			})
+			writeJSON(w, http.StatusBadRequest, map[string]string{
+				"error": "invalid audio file format",
+			})
+			return
+		}
+
 		appLogger.Info("transcription_started", map[string]any{
 			"file": header.Filename,
 			"size": len(audio),
