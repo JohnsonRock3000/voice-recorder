@@ -42,6 +42,10 @@
           Загрузить
         </button>
       </nav>
+      <div class="search-row">
+        <input id="searchInput" class="name-input" type="text" placeholder="Поиск: название, текст, конспект, дата"
+          autocomplete="off" />
+      </div>
 
       <div class="theme-row">
         <span class="theme-row-label">Светлая тема</span>
@@ -94,6 +98,11 @@
 
         <section class="card">
           <h2 class="section-title">Записи</h2>
+          
+          <div class="search-row">
+            <input class="name-input search-input" type="text"
+              placeholder="Поиск: название, текст, конспект, дата" autocomplete="off" />
+          </div>
 
           <div class="filter-row">
             <button class="filter-button active" data-filter="all" type="button">Все</button>
@@ -212,7 +221,7 @@
                 <button id="notesEditButton" class="btn btn-secondary" type="button" hidden>
                   Редактировать
                 </button>
-                
+
                 <button id="notesRenameButton" class="btn btn-secondary" type="button">
                   ✎ Переименовать
                 </button>

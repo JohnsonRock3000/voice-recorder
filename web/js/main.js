@@ -33,6 +33,8 @@ const recordStatus = document.getElementById("recordStatus");
 const recordingNameInput = document.getElementById("recordingName");
 const themeToggle = document.getElementById("themeToggle");
 const processingToggle = document.getElementById("processingToggle");
+const searchInputs = Array.from(document.querySelectorAll(".search-input"));
+const searchInput = document.getElementById("searchInput");
 
 const dropZone = document.getElementById("dropZone");
 const pickFilesButton = document.getElementById("pickFilesButton");
@@ -96,6 +98,7 @@ let isSummarizing = false;
 let processingId = null;
 
 let currentFilter = localStorage.getItem("voice-recorder-filter") || "all";
+let searchQuery = "";
 
 let uploadQueueItems = [];
 let isProcessingQueue = false;
@@ -117,6 +120,7 @@ async function init() {
   bindProcessing();
   bindTabs();
   bindFilters();
+  bindSearch();
   bindRecorder();
   bindUpload();
   bindTranscribe();
@@ -203,19 +207,57 @@ function updateFilterButtons() {
   });
 }
 
+function matchesSearch(item) {
+  if (!searchQuery) {
+    return true;
+  }
+
+  const d = new Date(item.createdAt);
+  const dateVariants = [
+    formatDateTime(item.createdAt).toLowerCase(),
+    d.toLocaleDateString("ru-RU"),
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+  ];
+
+  return (
+    (item.title || "").toLowerCase().includes(searchQuery) ||
+    (item.text || "").toLowerCase().includes(searchQuery) ||
+    (item.summary || "").toLowerCase().includes(searchQuery) ||
+    dateVariants.some((variant) => variant.includes(searchQuery))
+  );
+}
+
+
 function filteredRecordings() {
   return recordings.filter((item) => {
     const source = item.source === "uploaded" ? "uploaded" : "recorded";
 
-    if (currentFilter === "uploaded") {
-      return source === "uploaded";
+    if (currentFilter === "uploaded" && source !== "uploaded") {
+      return false;
     }
 
-    if (currentFilter === "recorded") {
-      return source === "recorded";
+    if (currentFilter === "recorded" && source !== "recorded") {
+      return false;
     }
 
-    return true;
+    return matchesSearch(item);
+  });
+}
+
+function bindSearch() {
+  searchInputs.forEach((input) => {
+    input.addEventListener("input", () => {
+      searchQuery = input.value.trim().toLowerCase();
+
+      // синхронизируем поля поиска во всех вкладках
+      searchInputs.forEach((other) => {
+        if (other !== input) {
+          other.value = input.value;
+        }
+      });
+
+      renderAll();
+    });
   });
 }
 

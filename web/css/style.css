@@ -1486,3 +1486,7 @@ body {
 .login-switch a:hover {
   text-decoration: underline;
 }
+
+.search-row {
+  margin-bottom: 14px;
+}

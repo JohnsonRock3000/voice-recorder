@@ -31,6 +31,7 @@ let autosaveTimer = null;
 let deleteArmedId = null;
 let deleteArmedTimeout = null;
 let editingNote = null;
+let searchQuery = "";
 
 bindLogout();
 
@@ -40,6 +41,7 @@ if (requireAuth()) {
 async function init() {
   bindModal();
   bindEditor();
+  bindSearch();
 
   try {
     notes = await fetchNotes();
@@ -179,6 +181,19 @@ function getGroups() {
   return groups;
 }
 
+function matchesSearch(note) {
+  if (!searchQuery) {
+    return true;
+  }
+
+  return (
+    (note.title || "").toLowerCase().includes(searchQuery) ||
+    (note.theme || "").toLowerCase().includes(searchQuery) ||
+    (note.description || "").toLowerCase().includes(searchQuery) ||
+    (note.content || "").toLowerCase().includes(searchQuery)
+  );
+}
+
 function currentList() {
   const group = getGroups().find((g) => g.key === selectedThemeKey);
 
@@ -186,7 +201,23 @@ function currentList() {
     return [];
   }
 
-  return group.notes.slice().sort((a, b) => b.createdAt - a.createdAt);
+  return group.notes
+    .slice()
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .filter(matchesSearch);
+}
+
+function bindSearch() {
+  const input = document.querySelector(".search-input");
+
+  if (!input) {
+    return;
+  }
+
+  input.addEventListener("input", () => {
+    searchQuery = input.value.trim().toLowerCase();
+    renderAll();
+  });
 }
 
 function ensureSelection() {
