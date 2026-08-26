@@ -65,14 +65,11 @@ export async function transcribeBlob(blob) {
   return data.text;
 }
 
-export async function summarizeText(text, detail) {
+export async function summarizeText(text, detail, onProgress) {
   const response = await fetch("/api/summarize", {
     method: "POST",
     headers: authHeaders("application/json"),
-    body: JSON.stringify({
-      text,
-      detail
-    })
+    body: JSON.stringify({ text, detail })
   });
 
   kickOutIfUnauthorized(response);
@@ -83,11 +80,45 @@ export async function summarizeText(text, detail) {
     throw new Error(data.error || `Ошибка сервера: ${response.status}`);
   }
 
-  if (!data.summary) {
-    throw new Error("Сервер вернул пустой конспект");
+  const operationId = data.operationId;
+  if (!operationId) {
+    throw new Error("Сервер не вернул operationId");
   }
 
-  return data;
+  while (true) {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+
+    const statusResponse = await fetch(
+      `/api/summarize-status?id=${encodeURIComponent(operationId)}`,
+      { headers: authHeaders() }
+    );
+
+    kickOutIfUnauthorized(statusResponse);
+
+    const status = await statusResponse.json().catch(() => ({}));
+
+    if (!statusResponse.ok) {
+      throw new Error(status.error || `Ошибка сервера: ${statusResponse.status}`);
+    }
+
+    if (onProgress && status.stage) {
+      onProgress({ stage: status.stage, progress: status.progress });
+    }
+
+    if (status.status === "done" && status.result) {
+      if (!status.result.summary) {
+        throw new Error("Сервер вернул пустой конспект");
+      }
+      return {
+        cleaned: status.result.cleaned,
+        summary: status.result.summary
+      };
+    }
+
+    if (status.status === "error") {
+      throw new Error(status.error || "Ошибка создания конспекта");
+    }
+  }
 }
 
 async function blobToWav16kMono(blob) {

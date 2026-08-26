@@ -72,6 +72,10 @@ const notesEditorActions = document.getElementById("notesEditorActions");
 const notesSaveButton = document.getElementById("notesSaveButton");
 const notesCancelEditButton = document.getElementById("notesCancelEditButton");
 const notesDownloadButton = document.getElementById("notesDownloadButton");
+const textRenameButton = document.getElementById("textRenameButton");
+const textDeleteButton = document.getElementById("textDeleteButton");
+const notesRenameButton = document.getElementById("notesRenameButton");
+const notesDeleteButton = document.getElementById("notesDeleteButton");
 
 const ACCEPTED_EXTENSIONS = [
   "mp3", "wav", "ogg", "oga", "opus", "m4a", "aac", "flac", "webm"
@@ -121,6 +125,7 @@ async function init() {
   bindSummary();
   bindNotesEdit();
   bindNotesDownload();
+  bindDetailActions();
 
   setHidden(textEditor, true);
   setHidden(textEditorActions, true);
@@ -1165,6 +1170,114 @@ function cleanupCurrentAudio() {
   currentPlayButton = null;
 }
 
+function startDetailRename(item, titleEl) {
+  if (titleEl.dataset.renaming === "1") {
+    return;
+  }
+
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "rename-input";
+  input.maxLength = 80;
+  input.value = item.title || fallbackTitle(item.createdAt);
+
+  titleEl.dataset.renaming = "1";
+  titleEl.replaceWith(input);
+  input.focus();
+  input.select();
+
+  let done = false;
+
+  const finish = async (save) => {
+    if (done) {
+      return;
+    }
+    done = true;
+
+    input.replaceWith(titleEl);
+    delete titleEl.dataset.renaming;
+
+    if (!save) {
+      return;
+    }
+
+    const newTitle = input.value.trim();
+    if (!newTitle || newTitle === item.title) {
+      return;
+    }
+
+    item.title = newTitle;
+
+    try {
+      await storage.updateRecording(item.id, {
+        title: item.title,
+        text: item.text || "",
+        summary: item.summary || ""
+      });
+
+      await sendLog("info", "recording_renamed", { id: item.id, title: newTitle });
+      await refreshRecordings();
+    } catch (error) {
+      console.error(error);
+      showNotification("Не удалось переименовать запись");
+    }
+  };
+
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") finish(true);
+    if (event.key === "Escape") finish(false);
+  });
+  input.addEventListener("blur", () => finish(true));
+}
+
+function bindDeleteWithArm(button, getSelectedId) {
+  let armed = false;
+  let timer = null;
+
+  on(button, "click", async () => {
+    const id = getSelectedId();
+    if (!id) {
+      return;
+    }
+
+    if (!armed) {
+      armed = true;
+      button.textContent = "Точно?";
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        armed = false;
+        button.textContent = "Удалить";
+      }, 3000);
+      return;
+    }
+
+    clearTimeout(timer);
+    armed = false;
+    button.textContent = "Удалить";
+    cleanupCurrentAudio();
+    await deleteRecording(id);
+  });
+}
+
+function bindDetailActions() {
+  on(textRenameButton, "click", () => {
+    const recording = findRecording(selectedTextId);
+    if (recording && textTitle) {
+      startDetailRename(recording, textTitle);
+    }
+  });
+
+  on(notesRenameButton, "click", () => {
+    const recording = findRecording(selectedNotesId);
+    if (recording && notesTitle) {
+      startDetailRename(recording, notesTitle);
+    }
+  });
+
+  bindDeleteWithArm(textDeleteButton, () => selectedTextId);
+  bindDeleteWithArm(notesDeleteButton, () => selectedNotesId);
+}
+
 async function deleteRecording(id) {
   try {
     await storage.deleteRecording(id);
@@ -1310,18 +1423,13 @@ function bindTranscribe() {
 }
 
 async function handleTranscribe() {
-  if (!recording.blob && !recording.hasAudio) {
-    setTextStatus(recording.id, "Нет аудио для распознавания");
-    return;
-  }
-
   const recording = findRecording(selectedTextId);
 
   if (!recording) {
     return;
   }
 
-  if (!recording.blob) {
+  if (!recording.blob && !recording.hasAudio) {
     setTextStatus(recording.id, "Нет аудио для распознавания");
     return;
   }
@@ -1573,18 +1681,13 @@ function bindSummary() {
 }
 
 async function handleSummary() {
-  if (!recording.blob && !recording.hasAudio) {
-    setNotesStatus(recording.id, "Нет аудио для распознавания");
-    return;
-  }
-
   const recording = findRecording(selectedNotesId);
 
   if (!recording) {
     return;
   }
 
-  if (!recording.blob) {
+  if (!recording.blob && !recording.hasAudio) {
     setNotesStatus(recording.id, "Нет аудио для распознавания");
     return;
   }

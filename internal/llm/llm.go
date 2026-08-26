@@ -229,13 +229,19 @@ func (c *Client) Summarize(
 	}
 
 	report := func(stage string, progress int) {
+		if progress > 100 {
+			progress = 100
+		}
 		if onProgress != nil {
 			onProgress(stage, progress)
 		}
 	}
 
 	chunks := splitChunks(text, chunkLimit)
-	totalSteps := len(chunks)*2 + 1
+	totalSteps := len(chunks)*3 - 1
+	if totalSteps < 1 {
+		totalSteps = 1
+	}
 
 	cleanedParts := make([]string, 0, len(chunks))
 	notesParts := make([]string, 0, len(chunks))
