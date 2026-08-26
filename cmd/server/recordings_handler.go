@@ -191,12 +191,7 @@ func (h *recordingsHandler) create(w http.ResponseWriter, r *http.Request, userI
 
 	if err := h.repo.Create(r.Context(), userID, rec); err != nil {
 		h.log.Error("recording_create_error", map[string]any{"error": err.Error()})
-		if tgBot != nil {
-			go tgBot.SendError("ERROR", "Ошибка создания записи", map[string]any{
-				"error": err.Error(),
-				"user":  userID,
-			})
-		}
+		h.notify("💾 Ошибка сохранения записи в базу данных", map[string]any{"error": err.Error()})
 		return
 	}
 

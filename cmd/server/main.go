@@ -121,7 +121,7 @@ type clientLogRequest struct {
 	Context map[string]any `json:"context"`
 }
 
-func logsHandler(appLogger *logger.Logger) http.HandlerFunc {
+func logsHandler(appLogger *logger.Logger, tgBot *telegram.Bot) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{
@@ -156,8 +156,8 @@ func logsHandler(appLogger *logger.Logger) http.HandlerFunc {
 		case "warn":
 			appLogger.Warn(request.Message, request.Context)
 		case "error":
-			appLogger.Error(entry.Message, entry.Context)
-			notifyTelegram(tgBot, appLogger, entry.Message, entry.Context)
+			appLogger.Error(request.Message, request.Context)
+			notifyTelegram(tgBot, appLogger, request.Message, request.Context)
 		default:
 			appLogger.Info(request.Message, request.Context)
 		}
@@ -440,6 +440,12 @@ func main() {
 		"host": cfg.PostgresHost,
 	})
 
+	var tgBot *telegram.Bot
+	if cfg.TelegramBotToken != "" && cfg.TelegramChatID != "" {
+		tgBot = telegram.New(cfg.TelegramBotToken, cfg.TelegramChatID)
+		appLogger.Info("telegram_enabled", map[string]any{})
+	}
+
 	// Инициализация auth
 	authService := auth.New(cfg.JWTSecret, cfg.JWTTTL)
 	userRepo := user.NewRepository(database.Pool())
@@ -454,12 +460,6 @@ func main() {
 
 	walletRepo := wallet.NewRepository(database.Pool())
 	walletH := newWalletHandler(walletRepo, appLogger)
-
-	var tgBot *telegram.Bot
-	if cfg.TelegramBotToken != "" && cfg.TelegramChatID != "" {
-		tgBot = telegram.New(cfg.TelegramBotToken, cfg.TelegramChatID)
-		appLogger.Info("telegram_enabled", map[string]any{})
-	}
 
 	if cfg.YandexAPIKey == "" || cfg.YandexFolderID == "" {
 		appLogger.Warn("yandex_config_missing", map[string]any{
