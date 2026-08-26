@@ -1,7 +1,6 @@
-import { sendLog } from "./api.js";
+import { sendLog, authHeaders } from "./api.js";
 import { requireAuth, bindLogout } from "./auth.js";
 
-const STORAGE_KEY = "voice-recorder-notes";
 const MAX_LEN = 100;
 
 const createNoteButton = document.getElementById("createNoteButton");
@@ -25,7 +24,7 @@ const noteDescError = document.getElementById("noteDescError");
 const noteSaveButton = document.getElementById("noteSaveButton");
 const noteCancelModal = document.getElementById("noteCancelModal");
 
-let notes = loadNotes();
+let notes = [];
 let selectedThemeKey = null;
 let selectedNoteId = null;
 let autosaveTimer = null;
@@ -38,26 +37,82 @@ bindLogout();
 if (requireAuth()) {
   init();
 }
-function init() {
+async function init() {
   bindModal();
   bindEditor();
+
+  try {
+    notes = await fetchNotes();
+  } catch (error) {
+    console.error(error);
+    showNotification("Не удалось загрузить заметки");
+    await sendLog("error", "notes_load_error", { error: String(error) });
+  }
+
   ensureSelection();
   renderAll();
 }
 
-function loadNotes() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (error) {
-    console.error(error);
-    return [];
+async function fetchNotes() {
+  const response = await fetch("/api/notes", { headers: authHeaders() });
+  if (!response.ok) {
+    throw new Error(`Failed to load notes: ${response.status}`);
+  }
+  const data = await response.json();
+  return Array.isArray(data) ? data : [];
+}
+
+async function createNoteOnServer(note) {
+  const response = await fetch("/api/notes", {
+    method: "POST",
+    headers: authHeaders("application/json"),
+    body: JSON.stringify(note)
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to create note: ${response.status}`);
+  }
+  return await response.json();
+}
+
+async function updateNoteOnServer(id, note) {
+  const response = await fetch(`/api/notes/${id}`, {
+    method: "PUT",
+    headers: authHeaders("application/json"),
+    body: JSON.stringify(note)
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to update note: ${response.status}`);
+  }
+  return await response.json();
+}
+
+async function deleteNoteOnServer(id) {
+  const response = await fetch(`/api/notes/${id}`, {
+    method: "DELETE",
+    headers: authHeaders()
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to delete note: ${response.status}`);
   }
 }
 
-function persistNotes() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+function showNotification(message) {
+  let container = document.getElementById("notifications");
+  if (!container) {
+    container = document.createElement("div");
+    container.id = "notifications";
+    container.className = "notifications";
+    document.body.appendChild(container);
+  }
+  const notification = document.createElement("div");
+  notification.className = "notification";
+  notification.textContent = message;
+  container.appendChild(notification);
+  setTimeout(() => notification.classList.add("show"), 10);
+  setTimeout(() => {
+    notification.classList.remove("show");
+    setTimeout(() => notification.remove(), 300);
+  }, 3000);
 }
 
 export function createId() {
@@ -265,13 +320,19 @@ function createNoteItem(note) {
   return article;
 }
 
-function handleDelete(note, button) {
+async function handleDelete(note, button) {
   if (deleteArmedId === note.id) {
     clearTimeout(deleteArmedTimeout);
     deleteArmedId = null;
 
-    notes = notes.filter((n) => n.id !== note.id);
-    persistNotes();
+    try {
+      await deleteNoteOnServer(note.id);
+      notes = notes.filter((n) => n.id !== note.id);
+    } catch (error) {
+      console.error(error);
+      showNotification("Не удалось удалить заметку");
+      return;
+    }
 
     if (selectedNoteId === note.id) {
       selectedNoteId = null;
@@ -338,15 +399,25 @@ function bindEditor() {
 
     clearTimeout(autosaveTimer);
 
-    autosaveTimer = setTimeout(() => {
+    autosaveTimer = setTimeout(async () => {
       note.content = noteContent.value;
       note.updatedAt = Date.now();
 
-      persistNotes();
-
-      if (savedIndicator) {
-        savedIndicator.textContent =
-          "Сохранено " + formatTimeHM(note.updatedAt);
+      try {
+        await updateNoteOnServer(note.id, note);
+        if (savedIndicator) {
+          savedIndicator.textContent =
+            "Сохранено " + formatTimeHM(note.updatedAt);
+        }
+      } catch (error) {
+        console.error(error);
+        if (savedIndicator) {
+          savedIndicator.textContent = "Ошибка сохранения";
+        }
+        await sendLog("error", "note_autosave_error", {
+          id: note.id,
+          error: String(error)
+        });
       }
     }, 500);
   });
@@ -486,8 +557,8 @@ function closeModal() {
   editingNote = null;
 }
 
-function saveNote() {
-  if (!validateModal()) {
+async function saveNote() {
+    if (!validateModal()) {
     if (noteTitleInput && !noteTitleInput.value.trim()) {
       setFieldError(noteTitleInput, noteTitleError, "Название обязательно");
     }
@@ -498,41 +569,48 @@ function saveNote() {
   const theme = noteThemeInput.value.trim();
   const description = noteDescInput.value.trim();
 
-  if (editingNote) {
-    editingNote.title = title;
-    editingNote.theme = theme;
-    editingNote.description = description;
-    editingNote.updatedAt = Date.now();
+   try {
+    if (editingNote) {
+      editingNote.title = title;
+      editingNote.theme = theme;
+      editingNote.description = description;
+      editingNote.updatedAt = Date.now();
 
-    persistNotes();
+      await updateNoteOnServer(editingNote.id, editingNote);
 
-    selectedThemeKey = themeKey(theme);
-    selectedNoteId = editingNote.id;
+      selectedThemeKey = themeKey(theme);
+      selectedNoteId = editingNote.id;
 
-    sendLog("info", "note_updated", { id: editingNote.id });
-  } else {
-    const now = Date.now();
+      sendLog("info", "note_updated", { id: editingNote.id });
+    } else {
+      const now = Date.now();
 
-    const note = {
-      id: createId(),
-      title,
-      theme,
-      description,
-      content: "",
-      createdAt: now,
-      updatedAt: now
-    };
+      const note = {
+        id: createId(),
+        title,
+        theme,
+        description,
+        content: "",
+        createdAt: now,
+        updatedAt: now
+      };
 
-    notes.push(note);
-    persistNotes();
+      const created = await createNoteOnServer(note);
+      notes.push(created);
 
-    selectedThemeKey = themeKey(theme);
-    selectedNoteId = note.id;
+      selectedThemeKey = themeKey(theme);
+      selectedNoteId = created.id;
 
-    sendLog("info", "note_created", {
-      id: note.id,
-      theme: theme || "(без темы)"
-    });
+      sendLog("info", "note_created", {
+        id: created.id,
+        theme: theme || "(без темы)"
+      });
+    }
+  } catch (error) {
+    console.error(error);
+    showNotification("Не удалось сохранить заметку");
+    await sendLog("error", "note_save_error", { error: String(error) });
+    return;
   }
 
   closeModal();
