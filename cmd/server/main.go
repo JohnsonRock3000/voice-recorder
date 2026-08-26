@@ -29,6 +29,8 @@ type statusRecorder struct {
 	statusCode int
 }
 
+var tgBot *telegram.Bot
+
 func (sr *statusRecorder) WriteHeader(code int) {
 	sr.statusCode = code
 	sr.ResponseWriter.WriteHeader(code)
@@ -83,6 +85,8 @@ var tgTitles = map[string]string{
 	"summary_error":          "📝 Ошибка создания конспекта (YandexGPT)",
 	"text_edited_error":      "✏️ Не удалось сохранить текст",
 	"summary_edited_error":   "✏️ Не удалось сохранить конспект",
+	"transcription_done":     "✅ Текст распознан",
+	"summary_done":           "📝 Конспект готов",
 }
 
 func notifyTelegram(tgBot *telegram.Bot, appLogger *logger.Logger, message string, ctx map[string]any) {
@@ -97,6 +101,23 @@ func notifyTelegram(tgBot *telegram.Bot, appLogger *logger.Logger, message strin
 
 	go func() {
 		if err := tgBot.SendError("ERROR", title, ctx); err != nil {
+			appLogger.Warn("telegram_send_failed", map[string]any{"error": err.Error()})
+		}
+	}()
+}
+
+func notifyTelegramInfo(tgBot *telegram.Bot, appLogger *logger.Logger, message string, ctx map[string]any) {
+	if tgBot == nil {
+		return
+	}
+
+	title := tgTitles[message]
+	if title == "" {
+		title = message
+	}
+
+	go func() {
+		if err := tgBot.SendInfo(title, ctx); err != nil {
 			appLogger.Warn("telegram_send_failed", map[string]any{"error": err.Error()})
 		}
 	}()
@@ -240,6 +261,11 @@ func transcribeHandler(appLogger *logger.Logger, yandexClient *yandex.Client) ht
 			"textLength": len(text),
 		})
 
+		notifyTelegramInfo(tgBot, appLogger, "transcription_done", map[string]any{
+			"file":       header.Filename,
+			"textLength": len(text),
+		})
+
 		writeJSON(w, http.StatusOK, map[string]string{
 			"text": text,
 		})
@@ -348,6 +374,11 @@ func summarizeStreamHandler(appLogger *logger.Logger, llmClient *llm.Client) htt
 					"cleanedLength": len([]rune(cleaned)),
 					"summaryLength": len([]rune(summary)),
 				})
+
+				notifyTelegramInfo(tgBot, appLogger, "summary_done", map[string]any{
+					"operationId":   operationID,
+					"summaryLength": len([]rune(summary)),
+				})
 			}
 			summarizeOpsMutex.Unlock()
 		}()
@@ -440,7 +471,6 @@ func main() {
 		"host": cfg.PostgresHost,
 	})
 
-	var tgBot *telegram.Bot
 	if cfg.TelegramBotToken != "" && cfg.TelegramChatID != "" {
 		tgBot = telegram.New(cfg.TelegramBotToken, cfg.TelegramChatID)
 		appLogger.Info("telegram_enabled", map[string]any{})

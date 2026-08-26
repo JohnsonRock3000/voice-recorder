@@ -18,16 +18,34 @@ func New(token, chatID string) *Bot {
 	return &Bot{
 		token:  token,
 		chatID: chatID,
-		client: &http.Client{Timeout: 10 * time.Second},
+		client: &http.Client{
+			Timeout: 10 * time.Second,
+			Transport: &http.Transport{
+				Proxy: http.ProxyFromEnvironment,
+			},
+		},
 	}
 }
 
 func (b *Bot) SendError(level, message string, context map[string]any) error {
+	return b.send(level, message, context)
+}
+
+func (b *Bot) SendInfo(message string, context map[string]any) error {
+	return b.send("INFO", message, context)
+}
+
+func (b *Bot) send(level, message string, context map[string]any) error {
 	if b.token == "" || b.chatID == "" {
 		return nil
 	}
 
-	text := fmt.Sprintf("🚨 *Ошибка %s*\n\n*%s*\n\n*Контекст:*\n", level, message)
+	var text string
+	if level == "INFO" {
+		text = fmt.Sprintf("✨ *%s*\n\n*Детали:*\n", message)
+	} else {
+		text = fmt.Sprintf("🚨 *Ошибка %s*\n\n*%s*\n\n*Контекст:*\n", level, message)
+	}
 
 	for k, v := range context {
 		text += fmt.Sprintf("• %s: %v\n", k, v)

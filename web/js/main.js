@@ -1732,6 +1732,7 @@ async function handleTranscribe() {
       error: String(error)
     });
   } finally {
+    clearInterval(waitTimer);
     isTranscribing = false;
     processingId = null;
 
