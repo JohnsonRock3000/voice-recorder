@@ -16,7 +16,7 @@ export function authHeaders(contentType) {
   return headers;
 }
 
-function kickOutIfUnauthorized(response) {
+export function kickOutIfUnauthorized(response) {
   if (response.status === 401) {
     logout();
   }

@@ -1,4 +1,4 @@
-import { authHeaders } from "./api.js";
+import { authHeaders, kickOutIfUnauthorized } from "./api.js";
 
 const API_BASE = "/api/recordings";
 
@@ -11,9 +11,10 @@ export async function loadRecordings() {
     });
 
     if (!response.ok) {
+      kickOutIfUnauthorized(response);
       throw new Error(`Failed to load recordings: ${response.status}`);
     }
-
+    
     recordingsCache = await response.json();
     return recordingsCache;
   } catch (error) {
