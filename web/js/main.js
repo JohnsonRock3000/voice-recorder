@@ -22,7 +22,8 @@ const panels = {
   record: document.getElementById("tab-record"),
   text: document.getElementById("tab-text"),
   notes: document.getElementById("tab-notes"),
-  upload: document.getElementById("tab-upload")
+  upload: document.getElementById("tab-upload"),
+  stats: document.getElementById("tab-stats")
 };
 
 const timerElement = document.getElementById("timer");
@@ -364,12 +365,114 @@ async function refreshRecordings() {
   }
 }
 
+function formatTotalDuration(totalSeconds) {
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+
+  if (h > 0) {
+    return `${h} ч ${m} мин`;
+  }
+
+  return `${m} мин`;
+}
+
+function renderStats() {
+  const grid = document.getElementById("statsGrid");
+  const chart = document.getElementById("statsChart");
+
+  if (!grid || !chart) {
+    return;
+  }
+
+  const total = recordings.length;
+  const uploaded = recordings.filter((r) => r.source === "uploaded").length;
+  const recorded = total - uploaded;
+  const totalDuration = recordings.reduce((s, r) => s + (r.duration || 0), 0);
+  const transcribed = recordings.filter((r) => r.text).length;
+  const summarized = recordings.filter((r) => r.summary).length;
+
+  const cards = [
+    { label: "Всего записей", value: String(total) },
+    { label: "Записано / загружено", value: `${recorded} / ${uploaded}` },
+    { label: "Общее время", value: formatTotalDuration(totalDuration) },
+    {
+      label: "Распознано",
+      value: total ? `${transcribed} (${Math.round((transcribed * 100) / total)}%)` : "0"
+    },
+    { label: "Конспектов", value: String(summarized) }
+  ];
+
+  grid.innerHTML = "";
+
+  for (const card of cards) {
+    const div = document.createElement("div");
+    div.className = "stat-card";
+
+    const value = document.createElement("div");
+    value.className = "stat-value";
+    value.textContent = card.value;
+
+    const label = document.createElement("div");
+    label.className = "stat-label";
+    label.textContent = card.label;
+
+    div.append(value, label);
+    grid.appendChild(div);
+  }
+
+  // Активность за последние 14 дней
+  const days = [];
+
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+
+    days.push({
+      key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`,
+      label: d.getDate(),
+      count: 0
+    });
+  }
+
+  for (const r of recordings) {
+    const d = new Date(r.createdAt);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const day = days.find((x) => x.key === key);
+
+    if (day) {
+      day.count += 1;
+    }
+  }
+
+  const max = Math.max(1, ...days.map((d) => d.count));
+
+  chart.innerHTML = "";
+
+  for (const day of days) {
+    const col = document.createElement("div");
+    col.className = "stats-col";
+
+    const bar = document.createElement("div");
+    bar.className = "stats-bar";
+    bar.style.height = Math.round((day.count / max) * 100) + "%";
+    bar.title = `${day.key}: записей — ${day.count}`;
+
+    const label = document.createElement("div");
+    label.className = "stats-col-label";
+    label.textContent = day.label;
+
+    col.append(bar, label);
+    chart.appendChild(col);
+  }
+}
+
 function renderAll() {
   renderRecordList();
   renderTextList();
   renderNotesList();
   renderTextDetail();
   renderNotesDetail();
+  renderStats();
 }
 
 function setRecordStatus(text) {

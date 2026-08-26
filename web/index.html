@@ -41,6 +41,9 @@
         <button class="tab-button" data-tab="upload" type="button">
           Загрузить
         </button>
+        <button class="tab-button" data-tab="stats" type="button">
+          Статистика
+        </button>
       </nav>
       <div class="search-row">
         <input id="searchInput" class="name-input" type="text" placeholder="Поиск: название, текст, конспект, дата"
@@ -277,6 +280,17 @@
           </div>
 
           <div id="uploadQueue" class="upload-queue"></div>
+        </section>
+      </section>
+      <section id="tab-stats" class="tab-panel">
+        <section class="card">
+          <h2 class="section-title">Статистика</h2>
+          <div id="statsGrid" class="stats-grid"></div>
+        </section>
+
+        <section class="card">
+          <h2 class="section-title">Активность за 14 дней</h2>
+          <div id="statsChart" class="stats-chart"></div>
         </section>
       </section>
     </main>
