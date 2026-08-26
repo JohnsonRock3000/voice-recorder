@@ -17,6 +17,7 @@ import (
 	"voice-recorder/internal/llm"
 	"voice-recorder/internal/logger"
 	"voice-recorder/internal/note"
+	"voice-recorder/internal/ratelimit"
 	"voice-recorder/internal/recording"
 	"voice-recorder/internal/telegram"
 	"voice-recorder/internal/user"
@@ -535,8 +536,13 @@ func main() {
 	mux.HandleFunc("/api/transcribe", transcribeHandler(appLogger, yandexClient))
 	mux.HandleFunc("/api/summarize", summarizeStreamHandler(appLogger, llmClient))
 	mux.HandleFunc("/api/summarize-status", summarizeStatusHandler())
-	mux.HandleFunc("/api/auth/register", authH.register)
-	mux.HandleFunc("/api/auth/login", authH.login)
+
+	authLimiter := ratelimit.New(5, 1*time.Minute)
+	rateLimitMw := ratelimit.Middleware(authLimiter)
+
+	mux.Handle("/api/auth/register", rateLimitMw(http.HandlerFunc(authH.register)))
+	mux.Handle("/api/auth/login", rateLimitMw(http.HandlerFunc(authH.login)))
+
 	mux.Handle("/api/recordings", authMiddleware(http.HandlerFunc(recH.route)))
 	mux.Handle("/api/recordings/", authMiddleware(http.HandlerFunc(recH.routeSub)))
 	mux.Handle("/api/notes", authMiddleware(http.HandlerFunc(noteH.route)))
