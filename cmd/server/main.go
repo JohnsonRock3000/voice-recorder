@@ -453,6 +453,10 @@ func summarizeStatusHandler() http.HandlerFunc {
 func main() {
 	cfg := config.Load()
 
+	if cfg.JWTSecret == "" {
+		panic("JWT_SECRET must be set in .env")
+	}
+
 	appLogger, err := logger.New("logs")
 	if err != nil {
 		panic(err)

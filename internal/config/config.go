@@ -53,7 +53,7 @@ func Load() Config {
 		PostgresUser:     os.Getenv("POSTGRES_USER"),
 		PostgresPassword: os.Getenv("POSTGRES_PASSWORD"),
 		PostgresDB:       os.Getenv("POSTGRES_DB"),
-		JWTSecret:        getEnv("JWT_SECRET", "change_me_in_production_12345"),
+		JWTSecret:        os.Getenv("JWT_SECRET"),
 		JWTTTL:           time.Duration(jwtTTLHours) * time.Hour,
 		DataDir:          getEnv("DATA_DIR", "data"),
 
