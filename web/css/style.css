@@ -1621,3 +1621,78 @@ body {
 .text-sentence:hover {
   background: var(--surface-strong-hover);
 }
+
+/* ===== Мобильная версия ===== */
+@media (max-width: 900px) {
+  /* всё в одну колонку */
+  .app, .app-layout, .main, main,
+  .tab-panel, .panel-grid, .split, .layout, .detail-grid {
+    grid-template-columns: 1fr !important;
+    grid-template-areas: none !important;
+    gap: 12px !important;
+  }
+
+  .sidebar {
+    width: auto !important;
+    max-width: none !important;
+    position: static !important;
+  }
+
+  .tabs {
+    display: flex !important;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .tab-button {
+    flex: 1 1 auto;
+  }
+
+  .controls {
+    flex-wrap: wrap;
+  }
+
+  .controls .btn {
+    flex: 1 1 45%;
+  }
+
+  .detail-actions {
+    flex-wrap: wrap;
+  }
+
+  .detail-actions .btn,
+  .detail-actions .select {
+    flex: 1 1 45%;
+  }
+
+  .filter-row {
+    flex-wrap: wrap;
+  }
+
+  .timer {
+    font-size: 56px;
+  }
+
+  .player-bar {
+    width: calc(100% - 16px);
+    bottom: 8px;
+    grid-template-columns: 1fr;
+  }
+
+  .stats-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  .recordings-list {
+    max-height: 60vh;
+  }
+
+  .brand {
+    font-size: 24px;
+  }
+
+  .detail-title,
+  .section-title {
+    font-size: 20px;
+  }
+}
